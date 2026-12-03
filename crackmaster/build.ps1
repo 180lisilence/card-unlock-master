@@ -86,7 +86,31 @@ Copy-Item "$proj\assets\crack.keystore" "$stage\assets\crack.keystore"
 
 $unsigned = "$apkDir\unsigned.apk"
 if (Test-Path $unsigned) { Remove-Item -Force $unsigned }
-[System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $unsigned)
+# R+(API 30+) 要求 resources.arsc 未压缩存储；其余条目正常 DEFLATE。
+# 手动逐条写入，避免 CreateFromDirectory 把 arsc 也压缩。
+$stageFull = [System.IO.Path]::GetFullPath($stage)
+$fs = [System.IO.File]::Open($unsigned, [System.IO.FileMode]::Create)
+$zip = [System.IO.Compression.ZipArchive]::new($fs, [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+    $files = Get-ChildItem -Recurse -File $stageFull
+    foreach ($f in $files) {
+        $rel = $f.FullName.Substring($stageFull.Length).TrimStart('\','/').Replace('\','/')
+        $level = if ($rel -eq "resources.arsc") {
+            [System.IO.Compression.CompressionLevel]::NoCompression
+        } else {
+            [System.IO.Compression.CompressionLevel]::Optimal
+        }
+        $entry = $zip.CreateEntry($rel, $level)
+        $es = $entry.Open()
+        try {
+            $fs = [System.IO.File]::OpenRead($f.FullName)
+            try { $fs.CopyTo($es) } finally { $fs.Close() }
+        } finally { $es.Close() }
+    }
+} finally {
+    $zip.Dispose()
+    $fs.Close()
+}
 
 Write-Host "[6/6] 对齐 + 签名 ..."
 $aligned = "$apkDir\aligned.apk"
