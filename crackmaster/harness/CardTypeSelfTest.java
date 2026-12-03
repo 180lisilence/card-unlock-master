@@ -63,8 +63,43 @@ public class CardTypeSelfTest {
         List<String> batch = CardFactory.generateBatch(key, dev, 7, Format.ALPHA, Length.L32, 5);
         check(batch.size() == 5 && batch.stream().distinct().count() == 5, "批量 5 张年卡去重");
 
+        // ---- 边界与异常路径 ----
+        check(!CardFactory.isValidDeviceCode(null), "null 设备码判定非法");
+        check(!CardFactory.isValidDeviceCode("123456789012345"), "15 位设备码判定非法");
+        check(!CardFactory.isValidDeviceCode("12345678901234567"), "17 位设备码判定非法");
+        check(!CardFactory.isValidDeviceCode("A1B2 C3D4E5F6G7H8"), "含空格设备码判定非法");
+        check(CardFactory.isValidDeviceCode(dev), "合法 16 位设备码通过");
+
+        // 空密钥应抛异常
+        check(throwsIllegalArg(() -> CardFactory.generate("", dev, 8, Format.ALPHA, Length.L32)),
+                "空密钥抛 IllegalArgumentException");
+        // 非法设备码应抛异常
+        check(throwsIllegalArg(() -> CardFactory.generate(key, "short", 8, Format.ALPHA, Length.L32)),
+                "非法设备码抛 IllegalArgumentException");
+        // 类型编号越界应抛异常
+        check(throwsIllegalArg(() -> CardFactory.typeCharWrap(10, Format.DIGIT)),
+                "类型编号 10 越界抛异常");
+        check(throwsIllegalArg(() -> CardFactory.typeCharWrap(-1, Format.DIGIT)),
+                "类型编号 -1 越界抛异常");
+
+        // 纯数字格式：类型位与随机段均为数字，不含字母
+        String digitCard = CardFactory.generate(key, dev, 3, Format.DIGIT, Length.L16);
+        boolean digitOnly = true;
+        for (char c : digitCard.toCharArray()) if (c < '0' || c > '9') { digitOnly = false; break; }
+        check(digitOnly, "纯数字格式卡密全数字");
+
+        // 字母+数字格式：base36 可解码出类型位
+        String alphaCard = CardFactory.generate(key, dev, 8, Format.ALPHA, Length.L10);
+        check(CardFactory.BASE36.indexOf(alphaCard.charAt(0)) == 8, "字母格式类型位 base36 解码=8");
+
         System.out.println("=======================================");
         System.out.println("结果: " + pass + " 通过, " + fail + " 失败");
         if (fail > 0) System.exit(1);
+    }
+
+    private static boolean throwsIllegalArg(Runnable r) {
+        try { r.run(); return false; }
+        catch (IllegalArgumentException e) { return true; }
+        catch (Exception e) { return false; }
     }
 }

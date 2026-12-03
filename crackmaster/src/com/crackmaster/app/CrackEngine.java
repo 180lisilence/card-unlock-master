@@ -36,6 +36,9 @@ public final class CrackEngine {
         // 1. 分析
         ApkAnalyzer.Report report = ApkAnalyzer.scan(srcApk);
         log.log("分析完成: " + srcApk.getName() + " (" + report.apkSize + " 字节)");
+        if (report.apkSize > 200L * 1024 * 1024) {
+            log.log("  提示: 包体超过 200MB，重打包阶段内存占用偏高，如遇卡顿/失败请在真机低内存环境复测");
+        }
         log.log("  dex 列表: " + report.allDexes);
         log.log("  含卡密模块的 dex: " + report.licenseDexes);
         log.log("  manifest 含验证页: " + report.hasGateInManifest);
@@ -43,7 +46,7 @@ public final class CrackEngine {
                 + ", target=" + (report.cfgTarget == null ? "(无)" : report.cfgTarget));
 
         if (report.licenseDexes.isEmpty()) {
-            throw new IllegalStateException("未检测到卡密验证模块（com.license.verify2），该 APK 可能未被此工具注入过");
+            throw new IllegalStateException("未检测到卡密验证模块（候选 verify1/2/3），该 APK 可能未被此工具注入过");
         }
 
         // 2. patch 每个含验证模块的 dex
@@ -56,7 +59,8 @@ public final class CrackEngine {
                 zr.replace(dexName, data);
                 result.patchedDexes.add(dexName);
                 result.patchedMethods.addAll(pr.patchedMethods);
-                log.log("已打补丁: " + dexName + " → " + pr.patchedMethods);
+                log.log("已打补丁: " + dexName + " → " + pr.patchedMethods
+                        + (pr.matchedClass == null ? "" : " [命中 " + pr.matchedClass + "]"));
             }
             File unsigned = new File(outApk.getAbsolutePath() + ".unsigned");
             log.log("重打包中 ...");

@@ -227,4 +227,9 @@ public final class CardFactory {
     public static boolean isLifetime(int typeCode) {
         return typeCode == TYPE_LIFETIME;
     }
+
+    /** 测试/校验用：校验类型编号是否在合法范围（0-9）。 */
+    public static void typeCharWrap(int typeCode, Format format) {
+        typeChar(typeCode, format);
+    }
 }

@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
     private Button btnInstall;
     private Button btnUninstall;
     private File pickedApk;
+    private final LogStore logStore = new LogStore();
     private File crackedApk;
     private String pickedPkg;        // 从二进制 manifest 解析出的原版包名
     private String pickedLabel;
@@ -270,6 +271,14 @@ public class MainActivity extends Activity {
         tvLog.setPadding(dp(12), dp(12), dp(12), dp(12));
         root.addView(tvLog);
 
+        Button btnExportLog = button("导出日志", C_ACCENT2, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                exportLog();
+            }
+        });
+        root.addView(btnExportLog);
+
         setContentView(scroll);
     }
 
@@ -287,6 +296,7 @@ public class MainActivity extends Activity {
     }
 
     private void log(final String s) {
+        logStore.log(s);
         ui.post(new Runnable() {
             @Override
             public void run() {
@@ -605,6 +615,30 @@ public class MainActivity extends Activity {
         super.onResume();
         // 从系统卸载页返回时，原版状态可能已变，刷新一次
         if (pickedPkg != null) refreshOriginalState();
+    }
+
+    /** 导出运行日志到外部文件目录，并拉起分享/保存。 */
+    private void exportLog() {
+        try {
+            File dir = getExternalFilesDir(null);
+            if (dir == null) {
+                Toast.makeText(this, "无可用存储目录", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String fname = "crackmaster-log-" + System.currentTimeMillis() + ".txt";
+            File out = new File(dir, fname);
+            long bytes = logStore.exportTo(out);
+            Uri u = Uri.parse("content://" + CrackProvider.AUTHORITY + "/" + fname);
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("text/plain");
+            share.putExtra(Intent.EXTRA_STREAM, u);
+            share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(share, "导出/分享运行日志"));
+            log("日志已导出: " + fname + " (" + bytes + " 字节)");
+        } catch (Exception e) {
+            Toast.makeText(this, "导出失败: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            log("导出失败: " + e);
+        }
     }
 
     // ==================== 文件选择 ====================

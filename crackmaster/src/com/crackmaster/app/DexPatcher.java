@@ -31,6 +31,12 @@ public final class DexPatcher {
 
     /** 默认目标类（可通过 setTargetClass 改）。 */
     public static String targetClass = "Lcom/license/verify2/LicenseVerify;";
+    /** 候选目标类：注入器升级包名时按顺序探测，命中哪个就补丁哪个。 */
+    public static final String[] TARGET_CLASSES = {
+        "Lcom/license/verify2/LicenseVerify;",
+        "Lcom/license/verify1/LicenseVerify;",
+        "Lcom/license/verify3/LicenseVerify;",
+    };
     /** 默认修补的方法名（可通过 setPatchMethods 定制）。 */
     public static String[] patchMethods = {"isValid", "verifyInternal", "isExpired"};
 
@@ -38,11 +44,14 @@ public final class DexPatcher {
 
     public static class Result {
         public boolean foundClass;
+        /** 实际命中的目标类描述符。 */
+        public String matchedClass;
         public final List<String> patchedMethods = new ArrayList<String>();
         public int noCodeMethods;
 
         public String summary() {
-            return "foundClass=" + foundClass + ", patched=" + patchedMethods + ", noCode=" + noCodeMethods;
+            return "foundClass=" + foundClass + ", matched=" + matchedClass
+                    + ", patched=" + patchedMethods + ", noCode=" + noCodeMethods;
         }
     }
 
@@ -135,11 +144,20 @@ public final class DexPatcher {
         int classDefsSize = (int) u32(dex, 0x60);
         int classDefsOff = (int) u32(dex, 0x64);
 
+        String[] targets = TARGET_CLASSES;
         for (int ci = 0; ci < classDefsSize; ci++) {
             int cdOff = classDefsOff + ci * 32;
             int classIdx = (int) u32(dex, cdOff);
-            if (!targetClass.equals(typeAt(dex, classIdx))) continue;
+            String type = typeAt(dex, classIdx);
+            boolean hit = false;
+            for (String t : targets) {
+                if (t.equals(type)) { hit = true; break; }
+            }
+            // 兼容旧的单目标类设置
+            if (!hit && targetClass != null && targetClass.equals(type)) hit = true;
+            if (!hit) continue;
             r.foundClass = true;
+            r.matchedClass = type;
             int classDataOff = (int) u32(dex, cdOff + 24);
             if (classDataOff == 0) break;
 
@@ -173,7 +191,7 @@ public final class DexPatcher {
         }
 
         if (!r.foundClass) {
-            if (log != null) log.log("  [dex] 未找到目标类 " + targetClass + "，跳过");
+            if (log != null) log.log("  [dex] 未找到目标类（候选: " + java.util.Arrays.toString(targets) + "），跳过");
             return r;
         }
         if (r.patchedMethods.isEmpty()) {
@@ -214,8 +232,6 @@ public final class DexPatcher {
 
     // ---------------- 便捷：从 APK 中找出含验证模块的 dex ----------------
 
-    private static final byte[] NEEDLE = "Lcom/license/verify2/LicenseVerify;".getBytes(UTF8);
-
     /** 在字节数组中查找子串。 */
     public static int indexOf(byte[] hay, byte[] needle, int from) {
         outer:
@@ -226,7 +242,16 @@ public final class DexPatcher {
         return -1;
     }
 
-    /** 扫描 APK 内所有 classes*.dex，返回包含目标类的 dex 条目名列表。 */
+    /** 候选目标类的字节针（按 TARGET_CLASSES 生成）。 */
+    private static final byte[][] NEEDLES;
+    static {
+        NEEDLES = new byte[TARGET_CLASSES.length][];
+        for (int i = 0; i < TARGET_CLASSES.length; i++) {
+            NEEDLES[i] = TARGET_CLASSES[i].getBytes(UTF8);
+        }
+    }
+
+    /** 扫描 APK 内所有 classes*.dex，返回包含任一目标类的 dex 条目名列表。 */
     public static List<String> findLicenseDexes(File apk) throws IOException {
         List<String> out = new ArrayList<String>();
         ZipFile zf = new ZipFile(apk);
@@ -238,12 +263,20 @@ public final class DexPatcher {
                 if (e.isDirectory()) continue;
                 if (!(n.startsWith("classes") && n.endsWith(".dex"))) continue;
                 byte[] data = readAll(zf, e);
-                if (indexOf(data, NEEDLE, 0) >= 0) out.add(n);
+                if (containsTarget(data)) out.add(n);
             }
         } finally {
             zf.close();
         }
         return out;
+    }
+
+    /** 字节数组是否包含任一候选目标类。 */
+    public static boolean containsTarget(byte[] data) {
+        for (byte[] needle : NEEDLES) {
+            if (indexOf(data, needle, 0) >= 0) return true;
+        }
+        return false;
     }
 
     /** 读取 zip 条目全部字节。 */
