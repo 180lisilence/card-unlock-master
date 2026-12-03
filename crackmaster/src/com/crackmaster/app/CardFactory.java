@@ -32,6 +32,24 @@ public final class CardFactory {
     /** 终身卡类型编号（CardType.LIFETIME_CARD.code = 8）。 */
     public static final int TYPE_LIFETIME = 8;
 
+    // ---- 卡类型编号（与 verify2 CardType 枚举一一对应）----
+    public static final int TYPE_MINUTE = 0;
+    public static final int TYPE_HOUR = 1;
+    public static final int TYPE_DAY = 2;
+    public static final int TYPE_WEEK = 3;
+    public static final int TYPE_MONTH = 4;
+    public static final int TYPE_QUARTER = 5;
+    public static final int TYPE_HALF_YEAR = 6;
+    public static final int TYPE_YEAR = 7;
+    public static final int TYPE_CUSTOM = 9;
+
+    /** 各类型时长（毫秒），-1 = 终身，与 CardType.durationMillis 对齐。 */
+    private static final long[] DURATION_MILLIS = {
+        60000L, 3600000L, 86400000L, 604800000L,
+        2592000000L, 7776000000L, 15552000000L, 31536000000L,
+        -1L, -2L
+    };
+
     private CardFactory() {}
 
     // ==================== CryptoUtil 1:1 移植 ====================
@@ -197,5 +215,16 @@ public final class CardFactory {
             case 9: return "自定义卡";
             default: return "未知";
         }
+    }
+
+    /** 类型时长（毫秒）；-1 终身，-2 自定义；未知类型返回 0。 */
+    public static long durationMillis(int typeCode) {
+        if (typeCode < 0 || typeCode >= DURATION_MILLIS.length) return 0;
+        return DURATION_MILLIS[typeCode];
+    }
+
+    /** 是否终身卡。 */
+    public static boolean isLifetime(int typeCode) {
+        return typeCode == TYPE_LIFETIME;
     }
 }

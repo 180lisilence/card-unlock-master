@@ -16,6 +16,8 @@ import java.util.zip.ZipFile;
 public final class ApkAnalyzer {
 
     private static final Charset UTF8 = Charset.forName("UTF-8");
+    /** 支持识别的验证模块包名（verify2 为当前注入器版本；预留 verify1/verify3 探测）。 */
+    private static final String[] VERIFY_PACKAGES = {"verify2", "verify1", "verify3"};
     private static final byte[] CLASS_NEEDLE = "Lcom/license/verify2/LicenseVerify;".getBytes(UTF8);
     private static final byte[] GATE_NEEDLE = toUtf16le("com.license.verify2.VerifyActivity");
 
@@ -34,6 +36,8 @@ public final class ApkAnalyzer {
         public String appLabel;
         public String versionName;
         public int versionCode;
+        /** 探测到的其他 verify 包名（非 verify2），用于提示版本不匹配。 */
+        public String otherVerifyPackage;
 
         public boolean isLocked() { return !licenseDexes.isEmpty() || hasGateInManifest; }
     }
@@ -86,7 +90,19 @@ public final class ApkAnalyzer {
                 if (n.startsWith("classes") && n.endsWith(".dex")) {
                     byte[] data = readAll(zf, e);
                     r.allDexes.add(n + " (" + data.length + "B)");
-                    if (DexPatcher.indexOf(data, CLASS_NEEDLE, 0) >= 0) r.licenseDexes.add(n);
+                    if (DexPatcher.indexOf(data, CLASS_NEEDLE, 0) >= 0) {
+                        r.licenseDexes.add(n);
+                    } else if (r.otherVerifyPackage == null) {
+                        // 探测其他 verify 包（verify1/verify3…），给出版本不匹配提示
+                        for (String vp : VERIFY_PACKAGES) {
+                            if ("verify2".equals(vp)) continue;
+                            byte[] probe = ("Lcom/license/" + vp + "/LicenseVerify;").getBytes(UTF8);
+                            if (DexPatcher.indexOf(data, probe, 0) >= 0) {
+                                r.otherVerifyPackage = vp;
+                                break;
+                            }
+                        }
+                    }
                 } else if ("assets/license_cfg.txt".equals(n)) {
                     String cfg = new String(readAll(zf, e), UTF8);
                     r.cfgKey = parseCfg(cfg, "key");

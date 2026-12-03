@@ -75,7 +75,29 @@ public final class CrackEngine {
             zr.close();
         }
 
+        // 4. 产物二次校验：合法 ZIP、被补丁 dex 仍在、注入配置保留
+        verifyOutput(outApk, result, log);
+
         log.log("破解完成: " + outApk.getAbsolutePath() + " (" + outApk.length() + " 字节)");
         return result;
+    }
+
+    /** 对签名后的产物做结构完整性复核，失败即抛异常，不把坏包交给安装器。 */
+    private static void verifyOutput(File outApk, CrackResult result, Log log) throws Exception {
+        java.util.zip.ZipFile zf = new java.util.zip.ZipFile(outApk);
+        try {
+            boolean dexKept = false;
+            boolean cfgKept = false;
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                String n = en.nextElement().getName();
+                if (result.patchedDexes.contains(n)) dexKept = true;
+                if ("assets/license_cfg.txt".equals(n)) cfgKept = true;
+            }
+            if (!dexKept) throw new IllegalStateException("产物校验失败：被补丁的验证 dex 丢失");
+            if (log != null) log.log("产物校验: ZIP 可读, 补丁 dex 保留=" + dexKept + ", 配置保留=" + cfgKept);
+        } finally {
+            zf.close();
+        }
     }
 }

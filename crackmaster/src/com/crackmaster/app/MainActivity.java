@@ -39,7 +39,7 @@ import java.util.List;
 /**
  * 解卡大师主界面。
  *
- * 方式 A（一键发卡）：从被锁 APK 提取注入密钥 → 按设备码生成终身卡密，
+ * 方式 A（一键发卡）：从被锁 APK 提取注入密钥 → 按设备码生成卡密（终身/限时），
  *                    回目标 App 粘贴即永久激活（不修改目标 APK）。
  * 方式 B（一键破解）：直接 patch 验证 dex 让 isValid/verifyInternal/isExpired 恒真，
  *                    重打包重签名后输出可直接安装的破解版 APK。
@@ -63,6 +63,7 @@ public class MainActivity extends Activity {
 
     private EditText etKey;
     private EditText etDevice;
+    private Spinner spType;
     private Spinner spFormat;
     private Spinner spLength;
     private Spinner spCount;
@@ -194,8 +195,8 @@ public class MainActivity extends Activity {
         root.addView(tvReport);
 
         // ---- 方式 A ----
-        root.addView(tv("方式 A · 一键发卡（终身卡）", 16, C_ACCENT, true));
-        root.addView(tv("从 APK 自动提取共享密钥；填入目标 App 弹窗显示的 16 位设备码，生成终身卡密。",
+        root.addView(tv("方式 A · 一键发卡", 16, C_ACCENT, true));
+        root.addView(tv("从 APK 自动提取共享密钥；填入目标 App 弹窗显示的 16 位设备码，生成卡密。",
                 12, C_SUB, false));
         etKey = field("共享密钥（自动提取，可手改）", false);
         root.addView(etKey);
@@ -203,11 +204,12 @@ public class MainActivity extends Activity {
         etDevice.setFilters(new InputFilter[]{new InputFilter.LengthFilter(16)});
         root.addView(etDevice);
 
+        spType = spinner(root, new String[]{"终身卡", "年卡", "半年卡", "季卡", "月卡", "周卡", "天卡", "小时卡", "分钟卡"});
         spFormat = spinner(root, new String[]{"字母+数字(32位推荐)", "字母+数字(16位)", "纯数字(16位)", "纯数字(10位)", "纯数字(32位)"});
         spLength = spinner(root, new String[]{"32 位", "16 位", "10 位"});
         spCount = spinner(root, new String[]{"生成 1 张", "生成 3 张", "生成 5 张", "生成 10 张"});
 
-        root.addView(button("生成终身卡密", C_OK, new View.OnClickListener() {
+        root.addView(button("生成卡密", C_OK, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 doGenerate();
@@ -327,6 +329,21 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 卡类型下拉 → 类型编号（与 CardType 枚举对齐）。 */
+    private int currentTypeCode() {
+        switch (spType.getSelectedItemPosition()) {
+            case 1: return CardFactory.TYPE_YEAR;
+            case 2: return CardFactory.TYPE_HALF_YEAR;
+            case 3: return CardFactory.TYPE_QUARTER;
+            case 4: return CardFactory.TYPE_MONTH;
+            case 5: return CardFactory.TYPE_WEEK;
+            case 6: return CardFactory.TYPE_DAY;
+            case 7: return CardFactory.TYPE_HOUR;
+            case 8: return CardFactory.TYPE_MINUTE;
+            default: return CardFactory.TYPE_LIFETIME;
+        }
+    }
+
     private void doGenerate() {
         final String key = etKey.getText().toString().trim();
         final String dev = etDevice.getText().toString().trim().toUpperCase();
@@ -338,22 +355,26 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "设备码必须为 16 位大写字母/数字", Toast.LENGTH_SHORT).show();
             return;
         }
+        final int typeCode = currentTypeCode();
+        final String typeLabel = CardFactory.typeName(typeCode);
         tvCards.setVisibility(View.VISIBLE);
         tvCards.setText("生成中 ...");
         new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
-                    final List<String> cards = CardFactory.generateLifetime(
-                            key, dev, currentFormat(), currentLength(), currentCount());
+                    final List<String> cards = CardFactory.generateBatch(
+                            key, dev, typeCode, currentFormat(), currentLength(), currentCount());
                     ui.post(new Runnable() {
                         @Override
                         public void run() {
                             StringBuilder sb = new StringBuilder();
-                            sb.append("终身卡（类型 8 · 永久有效）\n");
+                            long dur = CardFactory.durationMillis(typeCode);
+                            String durText = dur < 0 ? "永久有效" : ("时长 " + CardFactory.typeName(typeCode));
+                            sb.append(typeLabel).append("（类型 ").append(typeCode).append(" · ").append(durText).append("）\n");
                             for (String c : cards) sb.append(c).append("\n");
                             tvCards.setText(sb.toString().trim());
-                            log("生成 " + cards.size() + " 张终身卡，设备码 " + dev);
+                            log("生成 " + cards.size() + " 张" + typeLabel + "，设备码 " + dev);
                         }
                     });
                 } catch (final Exception e) {
@@ -597,7 +618,9 @@ public class MainActivity extends Activity {
             @Override
             public void run() {
                 try {
-                    File cache = new File(getCacheDir(), "picked.apk");
+                    // 按 URI 哈希命名缓存，避免连续选文件时旧缓存被并发覆盖；旧缓存按需清理
+                    String hash = Integer.toHexString(uri.toString().hashCode());
+                    File cache = new File(getCacheDir(), "picked-" + hash + ".apk");
                     InputStream in = getContentResolver().openInputStream(uri);
                     try {
                         FileOutputStream out = new FileOutputStream(cache);
@@ -612,6 +635,9 @@ public class MainActivity extends Activity {
                         in.close();
                     }
                     pickedApk = cache;
+                    // 清理上一份 picked 缓存（保留当前这份），避免缓存目录堆积
+                    File old = new File(getCacheDir(), "picked.apk");
+                    if (old.exists() && !old.equals(cache)) old.delete();
                     final ApkAnalyzer.Report r = ApkAnalyzer.scan(cache);
                     ui.post(new Runnable() {
                         @Override
@@ -637,6 +663,9 @@ public class MainActivity extends Activity {
                             }
                             if (!r.licenseDexes.isEmpty()) {
                                 sb.append("状态: 已识别为被注入应用，可发卡或直接破解");
+                            } else if (r.otherVerifyPackage != null) {
+                                sb.append("状态: 检测到 ").append(r.otherVerifyPackage)
+                                  .append(" 验证模块，与本工具适配的 verify2 版本不一致，破解/发卡可能不适用");
                             } else {
                                 sb.append("状态: 未识别到 verify2 模块（可能非本工具注入）");
                             }

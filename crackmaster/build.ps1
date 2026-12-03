@@ -1,0 +1,99 @@
+<#
+  解卡大师一键构建脚本（Windows / PowerShell 7+）
+  流程：javac → 合并 class 打 jar → d8 出 dex → aapt2 链接 manifest → 组包 → zipalign → apksigner 签名
+
+  用法：
+    pwsh build.ps1                 # 默认 versionCode=3 versionName=1.2
+    pwsh build.ps1 -Code 4 -Name 1.3
+#>
+param(
+    [int]$Code = 3,
+    [string]$Name = "1.2"
+)
+
+$ErrorActionPreference = "Stop"
+$proj = Split-Path -Parent $MyInvocation.MyCommand.Path   # crackmaster/
+$root = Split-Path -Parent $proj                          # 项目根
+
+# ---- 工具链路径（可按本机覆盖）----
+$JDK   = $env:JDK_HOME;   if (-not $JDK)   { $JDK   = "D:\TOOL\jdk" }
+$BT    = $env:BT_HOME;    if (-not $BT)    { $BT    = "D:\TOOL\Android\Sdk\build-tools\35.0.0" }
+$AJ    = $env:ANDROID_JAR;if (-not $AJ)    { $AJ    = "D:\TOOL\Android\Sdk\platforms\android-35\android.jar" }
+
+$javac = "$JDK\bin\javac.exe"
+$jar   = "$JDK\bin\jar.exe"
+$java  = "$JDK\bin\java.exe"
+$aapt2 = "$BT\aapt2.exe"
+$zipalign = "$BT\zipalign.exe"
+$apksigner = "$BT\apksigner.bat"
+
+foreach ($f in @($javac, $jar, $java, $aapt2, $zipalign, $apksigner, $AJ)) {
+    if (-not (Test-Path $f)) { throw "工具缺失: $f" }
+}
+
+$build = "$proj\build"
+$classes = "$build\classes"
+$d8in = "$build\d8in"
+$dexOut = "$build\dex"
+$apkDir = "$build\apk"
+foreach ($d in @($build, $classes, $d8in, $dexOut, $apkDir)) {
+    if (Test-Path $d) { Remove-Item -Recurse -Force $d }
+    New-Item -ItemType Directory -Force $d | Out-Null
+}
+
+Write-Host "[1/6] 收集源码 ..."
+$srcs = Get-ChildItem -Recurse "$proj\src" -Filter *.java | ForEach-Object { $_.FullName }
+$srcs | Set-Content -Encoding UTF8 "$build\srcs.txt"
+
+Write-Host "[2/6] javac 编译 ..."
+& $javac --release 8 -nowarn -d $classes -cp "$AJ;$proj\lib_apksig" "@$build\srcs.txt"
+if ($LASTEXITCODE -ne 0) { throw "javac 失败" }
+
+Write-Host "[3/6] 合并 class → jar → d8 ..."
+# apksig 走 classpath 编译，不进 sourcepath；d8 需先打 jar（Windows 不认逐文件路径）
+Copy-Item -Recurse "$proj\lib_apksig\*" $d8in\
+Copy-Item -Recurse "$classes\*" $d8in\
+Push-Location $d8in
+& $jar cf "$build\app.jar" .
+Pop-Location
+& $java -Xmx2g -cp "$BT\lib\d8.jar" com.android.tools.r8.D8 `
+    --release --min-api 24 --output $dexOut --lib $AJ "$build\app.jar"
+if ($LASTEXITCODE -ne 0) { throw "d8 失败" }
+
+Write-Host "[4/6] aapt2 链接 manifest ..."
+& $aapt2 link -o "$apkDir\base.apk" -I $AJ --manifest "$proj\AndroidManifest.xml" `
+    --min-sdk-version 24 --target-sdk-version 35 --version-code $Code --version-name $Name
+if ($LASTEXITCODE -ne 0) { throw "aapt2 失败" }
+
+Write-Host "[5/6] 组包（manifest + resources.arsc + classes.dex + assets/keystore）..."
+# 从 aapt2 base.apk 取 manifest/arsc，再叠加 dex 与 assets
+$stage = "$apkDir\stage"
+New-Item -ItemType Directory -Force $stage | Out-Null
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::ExtractToDirectory("$apkDir\base.apk", $stage)
+Copy-Item "$dexOut\classes.dex" "$stage\classes.dex"
+New-Item -ItemType Directory -Force "$stage\assets" | Out-Null
+Copy-Item "$proj\assets\crack.keystore" "$stage\assets\crack.keystore"
+
+$unsigned = "$apkDir\unsigned.apk"
+if (Test-Path $unsigned) { Remove-Item -Force $unsigned }
+[System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $unsigned)
+
+Write-Host "[6/6] 对齐 + 签名 ..."
+$aligned = "$apkDir\aligned.apk"
+& $zipalign -f -p 4 $unsigned $aligned
+if ($LASTEXITCODE -ne 0) { throw "zipalign 失败" }
+
+$outName = "解卡大师-v$Name.apk"
+$outApk = "$root\$outName"
+& $apksigner sign --ks "$proj\assets\crack.keystore" --ks-type PKCS12 `
+    --ks-key-alias crackmaster --ks-pass pass:crack2026 --key-pass pass:crack2026 `
+    --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true `
+    --min-sdk-version 24 --out $outApk $aligned
+if ($LASTEXITCODE -ne 0) { throw "apksigner 失败" }
+
+# 校验
+& $apksigner verify --print-certs $outApk | Out-Host
+& $zipalign -c -p 4 $outApk
+
+Write-Host "`n构建完成: $outApk ($((Get-Item $outApk).Length) 字节)"
