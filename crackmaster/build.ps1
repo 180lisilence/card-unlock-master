@@ -51,9 +51,18 @@ if ($LASTEXITCODE -ne 0) { throw "javac 失败" }
 
 Write-Host "[3/6] 合并 class → jar → d8 ..."
 # apksig 走 classpath 编译，不进 sourcepath；d8 需先打 jar（Windows 不认逐文件路径）
-Copy-Item -Recurse "$proj\lib_apksig\*" $d8in\
-Copy-Item -Recurse "$classes\*" $d8in\
-Push-Location $d8in
+if ([string]::IsNullOrWhiteSpace($d8in)) { throw "d8in 路径为空，终止" }
+$d8inFull = [System.IO.Path]::GetFullPath($d8in)
+$buildFull = [System.IO.Path]::GetFullPath($build)
+if (-not $d8inFull.StartsWith($buildFull, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "d8in 路径越界: $d8inFull"
+}
+if (Test-Path $d8inFull) { Remove-Item -Recurse -Force $d8inFull }
+New-Item -ItemType Directory -Force $d8inFull | Out-Null
+# 用 robocopy 合并目录，避免 PowerShell 同名目录合并告警终止脚本
+& robocopy "$proj\lib_apksig" $d8inFull /E /NFL /NDL /NJH /NJS | Out-Null
+& robocopy "$classes" $d8inFull /E /NFL /NDL /NJH /NJS | Out-Null
+Push-Location $d8inFull
 & $jar cf "$build\app.jar" .
 Pop-Location
 & $java -Xmx2g -cp "$BT\lib\d8.jar" com.android.tools.r8.D8 `
