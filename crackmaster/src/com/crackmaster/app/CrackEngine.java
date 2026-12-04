@@ -53,6 +53,8 @@ public final class CrackEngine {
         ZipRewriter zr = new ZipRewriter(srcApk);
         try {
             zr.removeOldSignatures();
+            // R+(API30+) 要求 arsc 未压缩，强制以 STORED 写回，避免复现 -124 安装失败。
+            zr.forceStored("resources.arsc");
             for (String dexName : report.licenseDexes) {
                 byte[] data = ApkAnalyzer.readEntry(srcApk, dexName);
                 DexPatcher.Result pr = DexPatcher.patch(data, log);
@@ -92,14 +94,25 @@ public final class CrackEngine {
         try {
             boolean dexKept = false;
             boolean cfgKept = false;
+            boolean arscKept = false;
+            boolean arscStored = true;
             java.util.Enumeration<? extends java.util.zip.ZipEntry> en = zf.entries();
             while (en.hasMoreElements()) {
-                String n = en.nextElement().getName();
+                java.util.zip.ZipEntry e = en.nextElement();
+                String n = e.getName();
                 if (result.patchedDexes.contains(n)) dexKept = true;
                 if ("assets/license_cfg.txt".equals(n)) cfgKept = true;
+                if ("resources.arsc".equals(n)) {
+                    arscKept = true;
+                    arscStored = e.getMethod() == java.util.zip.ZipEntry.STORED;
+                }
             }
             if (!dexKept) throw new IllegalStateException("产物校验失败：被补丁的验证 dex 丢失");
-            if (log != null) log.log("产物校验: ZIP 可读, 补丁 dex 保留=" + dexKept + ", 配置保留=" + cfgKept);
+            if (arscKept && !arscStored) {
+                throw new IllegalStateException("产物校验失败：resources.arsc 仍为压缩存储，R+ 安装会报 -124");
+            }
+            if (log != null) log.log("产物校验: ZIP 可读, 补丁 dex 保留=" + dexKept
+                    + ", 配置保留=" + cfgKept + ", arsc 未压缩=" + (!arscKept || arscStored));
         } finally {
             zf.close();
         }

@@ -366,6 +366,10 @@ public class MainActivity extends Activity {
             return;
         }
         final int typeCode = currentTypeCode();
+        // 下拉选项在主线程一次性取出，子线程不得再触碰 Spinner（非线程安全）。
+        final CardFactory.Format fmt = currentFormat();
+        final CardFactory.Length len = currentLength();
+        final int cnt = currentCount();
         final String typeLabel = CardFactory.typeName(typeCode);
         tvCards.setVisibility(View.VISIBLE);
         tvCards.setText("生成中 ...");
@@ -374,7 +378,7 @@ public class MainActivity extends Activity {
             public void run() {
                 try {
                     final List<String> cards = CardFactory.generateBatch(
-                            key, dev, typeCode, currentFormat(), currentLength(), currentCount());
+                            key, dev, typeCode, fmt, len, cnt);
                     ui.post(new Runnable() {
                         @Override
                         public void run() {
@@ -652,9 +656,19 @@ public class MainActivity extends Activity {
             @Override
             public void run() {
                 try {
-                    // 按 URI 哈希命名缓存，避免连续选文件时旧缓存被并发覆盖；旧缓存按需清理
-                    String hash = Integer.toHexString(uri.toString().hashCode());
-                    File cache = new File(getCacheDir(), "picked-" + hash + ".apk");
+                    // 先清掉历史 picked 缓存（含旧哈希命名），再写当前缓存，避免缓存目录堆积。
+                    File dir = getCacheDir();
+                    File[] olds = dir.listFiles(new java.io.FileFilter() {
+                        @Override
+                        public boolean accept(File f) {
+                            String n = f.getName();
+                            return n.startsWith("picked-") && n.endsWith(".apk");
+                        }
+                    });
+                    if (olds != null) {
+                        for (File o : olds) o.delete();
+                    }
+                    File cache = new File(dir, "picked-current.apk");
                     InputStream in = getContentResolver().openInputStream(uri);
                     try {
                         FileOutputStream out = new FileOutputStream(cache);
@@ -669,9 +683,6 @@ public class MainActivity extends Activity {
                         in.close();
                     }
                     pickedApk = cache;
-                    // 清理上一份 picked 缓存（保留当前这份），避免缓存目录堆积
-                    File old = new File(getCacheDir(), "picked.apk");
-                    if (old.exists() && !old.equals(cache)) old.delete();
                     final ApkAnalyzer.Report r = ApkAnalyzer.scan(cache);
                     ui.post(new Runnable() {
                         @Override

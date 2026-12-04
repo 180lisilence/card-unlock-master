@@ -2,6 +2,7 @@ package harness;
 
 import com.crackmaster.app.CrackEngine;
 import com.crackmaster.app.DexPatcher;
+import com.android.apksig.ApkVerifier;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -88,6 +89,12 @@ public class PipelineHarness {
         }
         check(hasNewSig, "存在新签名文件（v1 JAR 签名）");
 
+        // arsc 必须未压缩存储，否则 R+(API30+) 安装报 -124
+        ZipEntry arscEntry = zf.getEntry("resources.arsc");
+        check(arscEntry != null, "resources.arsc 保留");
+        check(arscEntry != null && arscEntry.getMethod() == ZipEntry.STORED,
+                "resources.arsc 未压缩存储 (STORED)");
+
         // 4. 字节级校验：classes2.dex 必须已被 patch（与原始 payload.dex 不同）
         byte[] patchedDex = readAll(zf.getInputStream(zf.getEntry("classes2.dex")));
         byte[] untouchedDex = readAll(zf.getInputStream(zf.getEntry("classes3.dex")));
@@ -97,6 +104,13 @@ public class PipelineHarness {
         check(java.util.Arrays.equals(untouchedDex, readFile(new File("work_crack/dex_raw/classes5.dex"))),
                 "不含验证模块的 classes3.dex 原样保留");
         check(patchedDex.length == origPayload.length, "dex 长度不变（原地补丁）");
+
+        // 4b. 签名方案校验：minSdk24 安装依赖 v2/v3，必须有效且无错误
+        ApkVerifier.Result vr = new ApkVerifier.Builder(outApk)
+                .setMinCheckedPlatformVersion(24).build().verify();
+        check(vr.isVerifiedUsingV2Scheme(), "v2 签名方案有效");
+        check(vr.isVerifiedUsingV3Scheme(), "v3 签名方案有效");
+        check(!vr.containsErrors(), "签名校验无错误" + (vr.containsErrors() ? ": " + vr.getErrors() : ""));
 
         // 5. 幂等性：对已 patch 的 dex 再跑一次补丁，应仍能定位方法且不破坏结构
         byte[] again = patchedDex.clone();

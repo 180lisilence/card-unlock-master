@@ -2,7 +2,7 @@
 
 针对 `com.license.verify2` 卡密注入链路的专用解除工具（Android，纯 Java/DEX，无 androidx 依赖）。
 
-- 包名：`com.crackmaster.app` ｜ 当前版本：1.2（versionCode 3）｜ minSdk 24 / targetSdk 35
+- 包名：`com.crackmaster.app` ｜ 当前版本：1.3.2（versionCode 6）｜ minSdk 24 / targetSdk 35
 - 双模式：方式 A 按设备码生成卡密；方式 B 补丁验证模块恒真并重打包重签名。
 
 ## 目录
@@ -17,8 +17,8 @@
 
 ```powershell
 cd crackmaster
-pwsh build.ps1                  # 默认 code 3 / 1.2
-pwsh build.ps1 -Code 4 -Name 1.3
+pwsh build.ps1                  # 默认 code 6 / 1.3.2
+pwsh build.ps1 -Code 6 -Name 1.3.2
 ```
 
 ## 桌面自测

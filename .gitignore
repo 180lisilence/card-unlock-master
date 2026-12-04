@@ -11,3 +11,6 @@ work_crack/
 
 # 签名残留
 *.idsig
+
+# 根目录成品 APK 不纳入源码仓（归档走 GitHub Release）
+/*.apk

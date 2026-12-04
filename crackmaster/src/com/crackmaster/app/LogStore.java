@@ -19,12 +19,11 @@ import java.util.Locale;
  */
 public final class LogStore implements DexPatcher.Log {
 
-    /** 内存保留的最大行数，超出丢弃最旧条目。 */
+    /** 内存保留的最大行数，超出丢弃最旧条目；导出日志同样受此上限约束。 */
     private static final int MAX_LINES = 500;
     private static final SimpleDateFormat TS = new SimpleDateFormat("HH:mm:ss", Locale.US);
 
     private final ArrayDeque<String> lines = new ArrayDeque<String>();
-    private final StringBuilder disk = new StringBuilder();
     private final Object lock = new Object();
 
     public LogStore() {}
@@ -34,7 +33,6 @@ public final class LogStore implements DexPatcher.Log {
         String line = TS.format(new Date()) + "  " + s;
         synchronized (lock) {
             lines.addLast(line);
-            disk.append(line).append('\n');
             while (lines.size() > MAX_LINES) lines.removeFirst();
         }
     }
@@ -59,10 +57,7 @@ public final class LogStore implements DexPatcher.Log {
      * @return 写入字节数
      */
     public long exportTo(File target) throws Exception {
-        String content;
-        synchronized (lock) {
-            content = disk.toString();
-        }
+        String content = text();
         FileOutputStream fos = new FileOutputStream(target);
         try {
             OutputStreamWriter w = new OutputStreamWriter(fos, "UTF-8");
@@ -77,11 +72,10 @@ public final class LogStore implements DexPatcher.Log {
         return target.length();
     }
 
-    /** 清空内存与落盘缓冲（不清历史文件）。 */
+    /** 清空内存缓冲（不清历史文件）。 */
     public void clear() {
         synchronized (lock) {
             lines.clear();
-            disk.setLength(0);
         }
     }
 }

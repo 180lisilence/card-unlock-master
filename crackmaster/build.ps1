@@ -3,12 +3,12 @@
   流程：javac → 合并 class 打 jar → d8 出 dex → aapt2 链接 manifest → 组包 → zipalign → apksigner 签名
 
   用法：
-    pwsh build.ps1                 # 默认 versionCode=3 versionName=1.2
-    pwsh build.ps1 -Code 4 -Name 1.3
+    pwsh build.ps1                 # 默认 versionCode=6 versionName=1.3.2
+    pwsh build.ps1 -Code 6 -Name 1.3.2
 #>
 param(
-    [int]$Code = 3,
-    [string]$Name = "1.2"
+    [int]$Code = 6,
+    [string]$Name = "1.3.2"
 )
 
 $ErrorActionPreference = "Stop"

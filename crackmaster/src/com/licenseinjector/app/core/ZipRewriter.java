@@ -10,6 +10,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
+import java.util.zip.Inflater;
 
 /* JADX INFO: loaded from: classes3.dex */
 public final class ZipRewriter {
@@ -36,6 +37,7 @@ public final class ZipRewriter {
         String name;
         byte[] nameBytes;
         boolean remove;
+        boolean forceStored;
         byte[] replace;
         int replaceCrc;
         long replaceUncomp;
@@ -73,6 +75,44 @@ public final class ZipRewriter {
         } finally {
             deflater.end();
         }
+    }
+
+    /** 解压 DEFLATE 条目；expectedUncomp 为原始未压缩长度，用于预分配与越界防护。 */
+    private static byte[] inflate(byte[] deflated, long expectedUncomp) throws IOException {
+        Inflater inflater = new Inflater(true);
+        try {
+            inflater.setInput(deflated);
+            int cap = (int) Math.min(Math.max(expectedUncomp, 1024L), 1L << 30);
+            byte[] out = new byte[cap];
+            int total = 0;
+            while (!inflater.finished()) {
+                int n;
+                try {
+                    n = inflater.inflate(out, total, out.length - total);
+                } catch (java.util.zip.DataFormatException e) {
+                    throw new IOException("解压数据损坏: " + e.getMessage());
+                }
+                total += n;
+                if (n == 0) {
+                    if (inflater.needsInput() || inflater.needsDictionary()) {
+                        throw new IOException("解压失败：数据不完整");
+                    }
+                    break;
+                }
+                if (total >= out.length) throw new IOException("解压结果超出预期大小");
+            }
+            byte[] result = new byte[total];
+            System.arraycopy(out, 0, result, 0, total);
+            return result;
+        } finally {
+            inflater.end();
+        }
+    }
+
+    /** 标记指定条目以未压缩（STORED）方式写回，用于 resources.arsc。 */
+    public void forceStored(String name) {
+        C0050E e = find(name);
+        if (e != null) e.forceStored = true;
     }
 
     private C0050E find(String str) {
@@ -260,6 +300,12 @@ public final class ZipRewriter {
             length = c0050e.compSize;
             j2 = c0050e.uncompSize;
             i2 = c0050e.crc;
+            // R+(API30+) 要求 resources.arsc 未压缩存储；原包若是 DEFLATE，这里解压后转 STORED。
+            if (c0050e.forceStored && i == 8) {
+                bArr = inflate(bArr, j2);
+                i = 0;
+                length = j2;
+            }
         }
         if (i == 0) {
             int i6 = c0050e.name.endsWith(".so") ? 16384 : 4;

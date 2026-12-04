@@ -226,6 +226,13 @@ public final class DexPatcher {
         if (insnsSize < 2 || codeOff + 16 + insnsSize * 2 > dex.length) {
             throw new IOException("code_item 指令区异常: " + name + " insns_size=" + insnsSize);
         }
+        // 守卫：补丁指令 const/4 v0,1 需要至少 1 个寄存器；寄存器为 0 时不硬写，避免产生非法指令。
+        int registers = u16(dex, codeOff + 0);
+        if (registers < 1) {
+            r.noCodeMethods++;
+            if (log != null) log.log("  [dex] 跳过 " + name + "：registers_size=0，无法写入返回常量");
+            return;
+        }
         patchCodeItem(dex, codeOff);
         r.patchedMethods.add(name);
     }
