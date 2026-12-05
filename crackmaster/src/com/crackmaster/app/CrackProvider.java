@@ -49,7 +49,7 @@ public class CrackProvider extends ContentProvider {
 
     @Override
     public String getType(Uri uri) {
-        return "application/vnd.android.package-archive";
+        return AppConfig.PACKAGE_MIME;
     }
 
     @Override

@@ -54,7 +54,7 @@ public final class CrackEngine {
         try {
             zr.removeOldSignatures();
             // R+(API30+) 要求 arsc 未压缩，强制以 STORED 写回，避免复现 -124 安装失败。
-            zr.forceStored("resources.arsc");
+            zr.forceStored(AppConfig.ARSC_ENTRY);
             for (String dexName : report.licenseDexes) {
                 byte[] data = ApkAnalyzer.readEntry(srcApk, dexName);
                 DexPatcher.Result pr = DexPatcher.patch(data, log);
@@ -101,8 +101,8 @@ public final class CrackEngine {
                 java.util.zip.ZipEntry e = en.nextElement();
                 String n = e.getName();
                 if (result.patchedDexes.contains(n)) dexKept = true;
-                if ("assets/license_cfg.txt".equals(n)) cfgKept = true;
-                if ("resources.arsc".equals(n)) {
+                if (AppConfig.CFG_ENTRY.equals(n)) cfgKept = true;
+                if (AppConfig.ARSC_ENTRY.equals(n)) {
                     arscKept = true;
                     arscStored = e.getMethod() == java.util.zip.ZipEntry.STORED;
                 }

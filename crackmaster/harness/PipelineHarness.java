@@ -2,6 +2,7 @@ package harness;
 
 import com.crackmaster.app.CrackEngine;
 import com.crackmaster.app.DexPatcher;
+import com.crackmaster.app.AppConfig;
 import com.android.apksig.ApkVerifier;
 
 import java.io.ByteArrayOutputStream;
@@ -70,7 +71,7 @@ public class PipelineHarness {
 
         // 2. 跑破解引擎（与 App 内同一份字节码）
         byte[] ks = readFile(new File("crackmaster/assets/crack.keystore"));
-        CrackEngine.crack(srcApk, outApk, ks, "crack2026", new CrackEngine.Log() {
+        CrackEngine.crack(srcApk, outApk, ks, AppConfig.KEYSTORE_PASS, new CrackEngine.Log() {
             @Override
             public void log(String s) { System.out.println("  [engine] " + s); }
         });

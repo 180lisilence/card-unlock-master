@@ -23,7 +23,7 @@ public final class Signer {
      * @param pass   密钥库口令
      */
     public static void sign(File in, File out, byte[] pkcs12, String pass) throws Exception {
-        KeyStore ks = KeyStore.getInstance("PKCS12");
+        KeyStore ks = KeyStore.getInstance(AppConfig.KEYSTORE_TYPE);
         ks.load(new ByteArrayInputStream(pkcs12), pass.toCharArray());
         String alias = ks.aliases().nextElement();
         PrivateKey privateKey = (PrivateKey) ks.getKey(alias, pass.toCharArray());
@@ -32,7 +32,7 @@ public final class Signer {
         certs.add(cert);
 
         ApkSigner.SignerConfig signerConfig =
-                new ApkSigner.SignerConfig.Builder("CRACKMASTER", privateKey, certs).build();
+                new ApkSigner.SignerConfig.Builder(AppConfig.SIGNER_NAME, privateKey, certs).build();
         List<ApkSigner.SignerConfig> signers = new ArrayList<ApkSigner.SignerConfig>();
         signers.add(signerConfig);
 
@@ -42,7 +42,7 @@ public final class Signer {
                 .setV1SigningEnabled(true)
                 .setV2SigningEnabled(true)
                 .setV3SigningEnabled(true)
-                .setMinSdkVersion(24)
+                .setMinSdkVersion(AppConfig.MIN_SDK_VERSION)
                 .setOtherSignersSignaturesPreserved(false)
                 .setDebuggableApkPermitted(true)
                 .build()

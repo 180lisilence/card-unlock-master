@@ -16,7 +16,7 @@ import java.util.zip.ZipFile;
 public final class ApkAnalyzer {
 
     private static final Charset UTF8 = Charset.forName("UTF-8");
-    private static final byte[] GATE_NEEDLE = toUtf16le("com.license.verify2.VerifyActivity");
+    private static final byte[] GATE_NEEDLE = toUtf16le(AppConfig.GATE_ACTIVITY);
 
     public static class Report {
         public List<String> licenseDexes = new ArrayList<String>();
@@ -84,26 +84,26 @@ public final class ApkAnalyzer {
                 ZipEntry e = en.nextElement();
                 if (e.isDirectory()) continue;
                 String n = e.getName();
-                if (n.startsWith("classes") && n.endsWith(".dex")) {
+                if (n.startsWith(AppConfig.DEX_PREFIX) && n.endsWith(AppConfig.DEX_SUFFIX)) {
                     byte[] data = readAll(zf, e);
                     r.allDexes.add(n + " (" + data.length + "B)");
                     if (DexPatcher.containsTarget(data)) {
                         r.licenseDexes.add(n);
                     } else if (r.otherVerifyPackage == null) {
                         // 探测其他未知 verify 包（预留），给出版本不匹配提示
-                        for (String vp : new String[]{"verify1", "verify3", "verify4"}) {
-                            byte[] probe = ("Lcom/license/" + vp + "/LicenseVerify;").getBytes(UTF8);
+                        for (String vp : AppConfig.PROBE_VERSIONS) {
+                            byte[] probe = (AppConfig.LICENSE_DESC_PREFIX + vp + AppConfig.LICENSE_DESC_SUFFIX).getBytes(UTF8);
                             if (DexPatcher.indexOf(data, probe, 0) >= 0) {
                                 r.otherVerifyPackage = vp;
                                 break;
                             }
                         }
                     }
-                } else if ("assets/license_cfg.txt".equals(n)) {
+                } else if (AppConfig.CFG_ENTRY.equals(n)) {
                     String cfg = new String(readAll(zf, e), UTF8);
-                    r.cfgKey = parseCfg(cfg, "key");
-                    r.cfgTarget = parseCfg(cfg, "target");
-                } else if ("AndroidManifest.xml".equals(n)) {
+                    r.cfgKey = parseCfg(cfg, AppConfig.CFG_KEY);
+                    r.cfgTarget = parseCfg(cfg, AppConfig.CFG_TARGET);
+                } else if (AppConfig.MANIFEST_ENTRY.equals(n)) {
                     byte[] mf = readAll(zf, e);
                     r.manifestRaw = "AXML " + mf.length + "B";
                     r.hasGateInManifest = DexPatcher.indexOf(mf, GATE_NEEDLE, 0) >= 0;

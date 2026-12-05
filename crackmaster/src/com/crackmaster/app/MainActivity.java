@@ -47,8 +47,6 @@ import java.util.List;
 public class MainActivity extends Activity {
 
     private static final int REQ_PICK = 1001;
-    private static final String KS_ASSET = "crack.keystore";
-    private static final String KS_PASS = "crack2026";
 
     private static final int C_TITLE = Color.parseColor("#1A1A2E");
     private static final int C_SUB = Color.parseColor("#6B7280");
@@ -86,7 +84,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         try {
-            keystore = readAsset(KS_ASSET);
+            keystore = readAsset(AppConfig.KEYSTORE_ASSET);
         } catch (Exception e) {
             keystore = null;
         }
@@ -426,7 +424,7 @@ public class MainActivity extends Activity {
                     int dot = name.lastIndexOf('.');
                     String base = dot > 0 ? name.substring(0, dot) : name;
                     final File out = new File(dir, base + "_cracked.apk");
-                    CrackEngine.crack(pickedApk, out, keystore, KS_PASS, new CrackEngine.Log() {
+                    CrackEngine.crack(pickedApk, out, keystore, AppConfig.KEYSTORE_PASS, new CrackEngine.Log() {
                         @Override
                         public void log(String s) {
                             MainActivity.this.log(s);
@@ -604,7 +602,7 @@ public class MainActivity extends Activity {
         try {
             Uri u = Uri.parse("content://" + CrackProvider.AUTHORITY + "/" + crackedApk.getName());
             Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setDataAndType(u, "application/vnd.android.package-archive");
+            i.setDataAndType(u, AppConfig.PACKAGE_MIME);
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivity(i);
             log("已拉起安装器: " + crackedApk.getName());

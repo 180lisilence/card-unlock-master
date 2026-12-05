@@ -30,15 +30,11 @@ import java.util.zip.ZipFile;
 public final class DexPatcher {
 
     /** 默认目标类（可通过 setTargetClass 改）。 */
-    public static String targetClass = "Lcom/license/verify2/LicenseVerify;";
+    public static String targetClass = AppConfig.CANDIDATE_CLASSES[0];
     /** 候选目标类：注入器升级包名时按顺序探测，命中哪个就补丁哪个。 */
-    public static final String[] TARGET_CLASSES = {
-        "Lcom/license/verify2/LicenseVerify;",
-        "Lcom/license/verify1/LicenseVerify;",
-        "Lcom/license/verify3/LicenseVerify;",
-    };
+    public static final String[] TARGET_CLASSES = AppConfig.CANDIDATE_CLASSES;
     /** 默认修补的方法名（可通过 setPatchMethods 定制）。 */
-    public static String[] patchMethods = {"isValid", "verifyInternal", "isExpired"};
+    public static String[] patchMethods = AppConfig.PATCH_METHODS;
 
     private static final Charset UTF8 = Charset.forName("UTF-8");
 
@@ -268,7 +264,7 @@ public final class DexPatcher {
                 ZipEntry e = en.nextElement();
                 String n = e.getName();
                 if (e.isDirectory()) continue;
-                if (!(n.startsWith("classes") && n.endsWith(".dex"))) continue;
+                if (!(n.startsWith(AppConfig.DEX_PREFIX) && n.endsWith(AppConfig.DEX_SUFFIX))) continue;
                 byte[] data = readAll(zf, e);
                 if (containsTarget(data)) out.add(n);
             }

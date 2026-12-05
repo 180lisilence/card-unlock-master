@@ -27,6 +27,13 @@ $aapt2 = "$BT\aapt2.exe"
 $zipalign = "$BT\zipalign.exe"
 $apksigner = "$BT\apksigner.bat"
 
+# ---- 签名凭据：口令优先取环境变量 CRACK_KS_PASS，未设置再回退内置默认（自签名工具）----
+$ksAsset = "$proj\assets\crack.keystore"
+$ksAlias = "crackmaster"
+$arscEntry = "resources.arsc"
+$ksPass = $env:CRACK_KS_PASS
+if ([string]::IsNullOrWhiteSpace($ksPass)) { $ksPass = "crack2026" }
+
 foreach ($f in @($javac, $jar, $java, $aapt2, $zipalign, $apksigner, $AJ)) {
     if (-not (Test-Path $f)) { throw "工具缺失: $f" }
 }
@@ -82,7 +89,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::ExtractToDirectory("$apkDir\base.apk", $stage)
 Copy-Item "$dexOut\classes.dex" "$stage\classes.dex"
 New-Item -ItemType Directory -Force "$stage\assets" | Out-Null
-Copy-Item "$proj\assets\crack.keystore" "$stage\assets\crack.keystore"
+Copy-Item $ksAsset "$stage\assets\crack.keystore"
 
 $unsigned = "$apkDir\unsigned.apk"
 if (Test-Path $unsigned) { Remove-Item -Force $unsigned }
@@ -95,7 +102,7 @@ try {
     $files = Get-ChildItem -Recurse -File $stageFull
     foreach ($f in $files) {
         $rel = $f.FullName.Substring($stageFull.Length).TrimStart('\','/').Replace('\','/')
-        $level = if ($rel -eq "resources.arsc") {
+        $level = if ($rel -eq $arscEntry) {
             [System.IO.Compression.CompressionLevel]::NoCompression
         } else {
             [System.IO.Compression.CompressionLevel]::Optimal
@@ -119,8 +126,8 @@ if ($LASTEXITCODE -ne 0) { throw "zipalign 失败" }
 
 $outName = "解卡大师-v$Name.apk"
 $outApk = "$root\$outName"
-& $apksigner sign --ks "$proj\assets\crack.keystore" --ks-type PKCS12 `
-    --ks-key-alias crackmaster --ks-pass pass:crack2026 --key-pass pass:crack2026 `
+& $apksigner sign --ks $ksAsset --ks-type PKCS12 `
+    --ks-key-alias $ksAlias --ks-pass "pass:$ksPass" --key-pass "pass:$ksPass" `
     --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true `
     --min-sdk-version 24 --out $outApk $aligned
 if ($LASTEXITCODE -ne 0) { throw "apksigner 失败" }
