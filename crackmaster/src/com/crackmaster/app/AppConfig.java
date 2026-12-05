@@ -18,7 +18,7 @@ public final class AppConfig {
     /** 密钥库别名。 */
     public static final String KEYSTORE_ALIAS = "crackmaster";
     /** 密钥库 / 私钥口令（自签名工具内置，见类注释限制说明）。 */
-    public static final String KEYSTORE_PASS = "crack2026";
+    public static final String KEYSTORE_PASS = "S4b3aSgSKLY8tVGFGjGECd6B";
     /** 密钥库类型。 */
     public static final String KEYSTORE_TYPE = "PKCS12";
     /** apksigner 签名者名。 */
@@ -66,4 +66,16 @@ public final class AppConfig {
 
     /** APK 安装包 MIME 类型。 */
     public static final String PACKAGE_MIME = "application/vnd.android.package-archive";
+
+    /**
+     * 敏感信息脱敏：日志/导出场景只保留首尾各 2 位，中间打星，避免共享日志时泄露完整密钥。
+     */
+    public static String maskSecret(String s) {
+        if (s == null) return "(无)";
+        int n = s.length();
+        if (n == 0) return "(空)";
+        if (n <= 4) return "****";
+        return s.substring(0, 2) + "****" + s.substring(n - 2);
+    }
 }
+

@@ -386,7 +386,7 @@ public class MainActivity extends Activity {
                             sb.append(typeLabel).append("（类型 ").append(typeCode).append(" · ").append(durText).append("）\n");
                             for (String c : cards) sb.append(c).append("\n");
                             tvCards.setText(sb.toString().trim());
-                            log("生成 " + cards.size() + " 张" + typeLabel + "，设备码 " + dev);
+                            log("生成 " + cards.size() + " 张" + typeLabel + "，设备码 " + AppConfig.maskSecret(dev));
                         }
                     });
                 } catch (final Exception e) {

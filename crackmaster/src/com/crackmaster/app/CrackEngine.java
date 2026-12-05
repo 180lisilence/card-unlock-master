@@ -42,7 +42,7 @@ public final class CrackEngine {
         log.log("  dex 列表: " + report.allDexes);
         log.log("  含卡密模块的 dex: " + report.licenseDexes);
         log.log("  manifest 含验证页: " + report.hasGateInManifest);
-        log.log("  注入配置 license_cfg.txt: key=" + (report.cfgKey == null ? "(无)" : report.cfgKey)
+        log.log("  注入配置 license_cfg.txt: key=" + AppConfig.maskSecret(report.cfgKey)
                 + ", target=" + (report.cfgTarget == null ? "(无)" : report.cfgTarget));
 
         if (report.licenseDexes.isEmpty()) {

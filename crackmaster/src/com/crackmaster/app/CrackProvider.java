@@ -29,7 +29,8 @@ public class CrackProvider extends ContentProvider {
         if (name == null || name.contains("..") || name.contains("/")) {
             throw new SecurityException("非法路径: " + uri);
         }
-        File dir = getContext().getExternalFilesDir(null);
+        File dir = getContext() == null ? null : getContext().getExternalFilesDir(null);
+        if (dir == null) throw new SecurityException("无可用输出目录");
         File f = new File(dir, name);
         try {
             String base = dir.getCanonicalPath();

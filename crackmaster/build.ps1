@@ -32,7 +32,7 @@ $ksAsset = "$proj\assets\crack.keystore"
 $ksAlias = "crackmaster"
 $arscEntry = "resources.arsc"
 $ksPass = $env:CRACK_KS_PASS
-if ([string]::IsNullOrWhiteSpace($ksPass)) { $ksPass = "crack2026" }
+if ([string]::IsNullOrWhiteSpace($ksPass)) { $ksPass = "S4b3aSgSKLY8tVGFGjGECd6B" }
 
 foreach ($f in @($javac, $jar, $java, $aapt2, $zipalign, $apksigner, $AJ)) {
     if (-not (Test-Path $f)) { throw "工具缺失: $f" }
@@ -137,3 +137,4 @@ if ($LASTEXITCODE -ne 0) { throw "apksigner 失败" }
 & $zipalign -c -p 4 $outApk
 
 Write-Host "`n构建完成: $outApk ($((Get-Item $outApk).Length) 字节)"
+

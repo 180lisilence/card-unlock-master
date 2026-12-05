@@ -44,7 +44,7 @@ public final class Signer {
                 .setV3SigningEnabled(true)
                 .setMinSdkVersion(AppConfig.MIN_SDK_VERSION)
                 .setOtherSignersSignaturesPreserved(false)
-                .setDebuggableApkPermitted(true)
+                .setDebuggableApkPermitted(false)
                 .build()
                 .sign();
     }

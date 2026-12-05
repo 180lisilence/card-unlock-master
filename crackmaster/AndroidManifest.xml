@@ -10,7 +10,8 @@
     <application
         android:label="解卡大师"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:allowBackup="true">
+        android:allowBackup="false"
+        android:extractNativeLibs="false">
 
         <activity
             android:name="com.crackmaster.app.MainActivity"
