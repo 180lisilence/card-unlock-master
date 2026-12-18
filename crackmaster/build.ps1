@@ -7,8 +7,8 @@
     pwsh build.ps1 -Code 6 -Name 1.3.2
 #>
 param(
-    [int]$Code = 9,
-    [string]$Name = "1.4.2"
+    [int]$Code = 10,
+    [string]$Name = "1.5.0"
 )
 
 $ErrorActionPreference = "Stop"
@@ -53,7 +53,7 @@ $srcs = Get-ChildItem -Recurse "$proj\src" -Filter *.java | ForEach-Object { $_.
 $srcs | Set-Content -Encoding UTF8 "$build\srcs.txt"
 
 Write-Host "[2/6] javac 编译 ..."
-& $javac --release 8 -nowarn -d $classes -cp "$AJ;$proj\lib_apksig" "@$build\srcs.txt"
+& $javac --release 8 -nowarn -d $classes -cp "$AJ;$proj\lib_apksig;$proj\lib_zxing\classes" "@$build\srcs.txt"
 if ($LASTEXITCODE -ne 0) { throw "javac 失败" }
 
 Write-Host "[3/6] 合并 class → jar → d8 ..."
@@ -68,6 +68,7 @@ if (Test-Path $d8inFull) { Remove-Item -Recurse -Force $d8inFull }
 New-Item -ItemType Directory -Force $d8inFull | Out-Null
 # 用 robocopy 合并目录，避免 PowerShell 同名目录合并告警终止脚本
 & robocopy "$proj\lib_apksig" $d8inFull /E /NFL /NDL /NJH /NJS | Out-Null
+& robocopy "$proj\lib_zxing\classes" $d8inFull /E /NFL /NDL /NJH /NJS | Out-Null
 & robocopy "$classes" $d8inFull /E /NFL /NDL /NJH /NJS | Out-Null
 Push-Location $d8inFull
 & $jar cf "$build\app.jar" .
