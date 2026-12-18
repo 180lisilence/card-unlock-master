@@ -196,14 +196,21 @@ public class MainActivity extends Activity {
         menu.setAllCaps(false);
         menu.setTextColor(C_TITLE);
         menu.setBackgroundDrawable(round(C_CARD, dp(12)));
+        menu.setMinimumHeight(0);
+        menu.setMinimumWidth(0);
+        menu.setPadding(dp(12), 0, dp(12), 0);
         menu.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openDrawer(); }
         });
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        mlp.gravity = Gravity.CENTER_VERTICAL;
+        mlp.topMargin = dp(4);
         topTitle = tv(PAGE_TITLES[0], 19, C_TITLE, true);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
         tlp.leftMargin = dp(10);
-        topBar.addView(menu);
+        topBar.addView(menu, mlp);
         topBar.addView(topTitle, tlp);
         root.addView(topBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
