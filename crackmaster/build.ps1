@@ -7,8 +7,8 @@
     pwsh build.ps1 -Code 6 -Name 1.3.2
 #>
 param(
-    [int]$Code = 6,
-    [string]$Name = "1.3.2"
+    [int]$Code = 7,
+    [string]$Name = "1.4.0"
 )
 
 $ErrorActionPreference = "Stop"
