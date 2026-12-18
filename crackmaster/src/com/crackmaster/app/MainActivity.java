@@ -230,7 +230,9 @@ public class MainActivity extends Activity {
         attachFab(shell);
 
         crackerView = buildCrackerView();
-        switchPage(0);
+        int start = Store.defaultPage(this);
+        if (start < 0 || start >= PAGE_TITLES.length) start = 0;
+        switchPage(start);
         setContentView(shell);
     }
 
@@ -810,6 +812,15 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onRequestPermissionsResult(int req, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(req, permissions, grantResults);
+        if (req == NavPages.REQ_CAMERA_PERM && grantResults != null && grantResults.length > 0
+                && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            NavPages.launchScan(this);
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         // 从系统卸载页返回时，原版状态可能已变，刷新一次
@@ -845,6 +856,21 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        // 二维码：相册图片解码
+        if (req == NavPages.REQ_ALBUM_QR) {
+            if (res == RESULT_OK && data != null && data.getData() != null) {
+                NavPages.handleAlbumImage(this, data.getData());
+            }
+            return;
+        }
+        // 二维码：相机扫码结果回传
+        if (req == NavPages.REQ_SCAN_QR) {
+            if (res == RESULT_OK && data != null) {
+                String text = data.getStringExtra(QrScanActivity.EXTRA_TEXT);
+                if (text != null && text.trim().length() > 0) NavPages.fillQrResult(text.trim());
+            }
+            return;
+        }
         if (req != REQ_PICK || res != RESULT_OK || data == null || data.getData() == null) return;
         final Uri uri = data.getData();
         new Thread(new Runnable() {
