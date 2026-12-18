@@ -50,6 +50,12 @@ public class CrackProvider extends ContentProvider {
 
     @Override
     public String getType(Uri uri) {
+        String name = uri == null ? "" : uri.getLastPathSegment();
+        if (name != null) {
+            if (name.toLowerCase().endsWith(".txt")) return "text/plain";
+            if (name.toLowerCase().endsWith(".png")) return "image/png";
+            if (name.toLowerCase().endsWith(".jpg") || name.toLowerCase().endsWith(".jpeg")) return "image/jpeg";
+        }
         return AppConfig.PACKAGE_MIME;
     }
 
