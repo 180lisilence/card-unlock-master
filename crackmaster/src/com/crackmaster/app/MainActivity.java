@@ -7,6 +7,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -18,6 +19,7 @@ import android.text.InputFilter;
 import android.text.Spanned;
 import android.text.method.DigitsKeyListener;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
@@ -87,6 +89,10 @@ public class MainActivity extends Activity {
     private View mask;
     private View crackerView;
     private TextView topTitle;
+    private View fab;
+    private int fabDownX, fabDownY, fabInitLeft, fabInitTop;
+    private boolean fabMoved;
+    private int fabShellW, fabShellH;
     private int currentPage = 0;
     private static final String[] PAGE_TITLES =
             {"解卡", "加密", "设置", "链接爬取", "链接收藏", "二维码"};
@@ -184,34 +190,14 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
 
-        // 顶部栏
+        // 顶部栏（标题；菜单由可拖动悬浮按钮唤起）
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setBackgroundColor(C_CARD);
-        topBar.setPadding(dp(8), 0, dp(8), 0);
-        Button menu = new Button(this);
-        menu.setText("☰");
-        menu.setTextSize(22);
-        menu.setAllCaps(false);
-        menu.setTextColor(C_TITLE);
-        menu.setBackgroundDrawable(round(C_CARD, dp(12)));
-        menu.setMinimumHeight(0);
-        menu.setMinimumWidth(0);
-        menu.setPadding(dp(12), 0, dp(12), 0);
-        menu.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openDrawer(); }
-        });
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
-        mlp.gravity = Gravity.CENTER_VERTICAL;
-        mlp.topMargin = dp(4);
+        topBar.setPadding(dp(16), 0, dp(16), 0);
         topTitle = tv(PAGE_TITLES[0], 19, C_TITLE, true);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        tlp.leftMargin = dp(10);
-        topBar.addView(menu, mlp);
-        topBar.addView(topTitle, tlp);
+        topBar.addView(topTitle);
         root.addView(topBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
 
@@ -240,6 +226,8 @@ public class MainActivity extends Activity {
         shell.addView(drawer, new FrameLayout.LayoutParams(
                 dp(260), ViewGroup.LayoutParams.MATCH_PARENT));
         buildDrawerItems();
+
+        attachFab(shell);
 
         crackerView = buildCrackerView();
         switchPage(0);
@@ -296,6 +284,81 @@ public class MainActivity extends Activity {
     private void closeDrawer() {
         mask.setVisibility(View.GONE);
         drawer.setVisibility(View.GONE);
+    }
+
+    /** 可自由拖动的悬浮菜单钮：短按唤起/收起抽屉，拖动改变位置并记忆。 */
+    private void attachFab(final FrameLayout shell) {
+        final int size = dp(50);
+        final int gap = dp(12);
+        TextView f = new TextView(this);
+        fab = f;
+        f.setText("☰");
+        f.setTextSize(22);
+        f.setTypeface(Typeface.DEFAULT_BOLD);
+        f.setTextColor(C_CARD);
+        f.setGravity(Gravity.CENTER);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(C_ACCENT);
+        bg.setShape(GradientDrawable.OVAL);
+        f.setBackgroundDrawable(bg);
+
+        SharedPreferences sp = getSharedPreferences("fab_pos", MODE_PRIVATE);
+        final FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size);
+        lp.leftMargin = sp.getInt("left", gap);
+        lp.topMargin = sp.getInt("top", gap);
+        shell.addView(f, lp);
+
+        shell.post(new Runnable() {
+            @Override public void run() {
+                fabShellW = shell.getWidth();
+                fabShellH = shell.getHeight();
+            }
+        });
+
+        f.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                int fw = size, fh = size;
+                if (fabShellW == 0) fabShellW = getResources().getDisplayMetrics().widthPixels;
+                if (fabShellH == 0) fabShellH = getResources().getDisplayMetrics().heightPixels;
+                switch (e.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        fabDownX = (int) e.getRawX();
+                        fabDownY = (int) e.getRawY();
+                        fabInitLeft = lp.leftMargin;
+                        fabInitTop = lp.topMargin;
+                        fabMoved = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        int dx = (int) e.getRawX() - fabDownX;
+                        int dy = (int) e.getRawY() - fabDownY;
+                        if (!fabMoved && Math.abs(dx) + Math.abs(dy) > dp(6)) fabMoved = true;
+                        if (fabMoved) {
+                            int nl = clamp(fabInitLeft + dx, 0, Math.max(0, fabShellW - fw));
+                            int nt = clamp(fabInitTop + dy, 0, Math.max(0, fabShellH - fh));
+                            lp.leftMargin = nl;
+                            lp.topMargin = nt;
+                            v.setLayoutParams(lp);
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP: {
+                        if (fabMoved) {
+                            getSharedPreferences("fab_pos", MODE_PRIVATE).edit()
+                                    .putInt("left", lp.leftMargin)
+                                    .putInt("top", lp.topMargin).apply();
+                        } else {
+                            if (drawer.getVisibility() == View.VISIBLE) closeDrawer(); else openDrawer();
+                        }
+                        return true;
+                    }
+                }
+                return false;
+            }
+        });
+    }
+
+    private int clamp(int v, int lo, int hi) {
+        return Math.max(lo, Math.min(hi, v));
     }
 
     private View buildCrackerView() {
