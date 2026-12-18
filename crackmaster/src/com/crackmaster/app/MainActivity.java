@@ -24,6 +24,7 @@ import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
@@ -80,6 +81,16 @@ public class MainActivity extends Activity {
     private byte[] keystore;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
+    // ---- 导航外壳 ----
+    private FrameLayout contentFrame;
+    private LinearLayout drawer;
+    private View mask;
+    private View crackerView;
+    private TextView topTitle;
+    private int currentPage = 0;
+    private static final String[] PAGE_TITLES =
+            {"解卡", "加密", "设置", "链接爬取", "链接收藏", "二维码"};
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -88,7 +99,7 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             keystore = null;
         }
-        buildUi();
+        buildShell();
     }
 
     private byte[] readAsset(String name) throws Exception {
@@ -164,7 +175,123 @@ public class MainActivity extends Activity {
         return btn;
     }
 
-    private void buildUi() {
+    // ==================== 导航外壳 ====================
+
+    private void buildShell() {
+        FrameLayout shell = new FrameLayout(this);
+        shell.setBackgroundColor(C_PAGE);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+
+        // 顶部栏
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setBackgroundColor(C_CARD);
+        topBar.setPadding(dp(8), 0, dp(8), 0);
+        Button menu = new Button(this);
+        menu.setText("☰");
+        menu.setTextSize(22);
+        menu.setAllCaps(false);
+        menu.setTextColor(C_TITLE);
+        menu.setBackgroundDrawable(round(C_CARD, dp(12)));
+        menu.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openDrawer(); }
+        });
+        topTitle = tv(PAGE_TITLES[0], 19, C_TITLE, true);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        tlp.leftMargin = dp(10);
+        topBar.addView(menu);
+        topBar.addView(topTitle, tlp);
+        root.addView(topBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
+
+        contentFrame = new FrameLayout(this);
+        root.addView(contentFrame, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        shell.addView(root, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // 遮罩层
+        mask = new View(this);
+        mask.setBackgroundColor(Color.argb(120, 0, 0, 0));
+        mask.setVisibility(View.GONE);
+        mask.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closeDrawer(); }
+        });
+        shell.addView(mask, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // 侧边抽屉
+        drawer = new LinearLayout(this);
+        drawer.setOrientation(LinearLayout.VERTICAL);
+        drawer.setBackgroundColor(C_CARD);
+        drawer.setVisibility(View.GONE);
+        shell.addView(drawer, new FrameLayout.LayoutParams(
+                dp(260), ViewGroup.LayoutParams.MATCH_PARENT));
+        buildDrawerItems();
+
+        crackerView = buildCrackerView();
+        switchPage(0);
+        setContentView(shell);
+    }
+
+    private void buildDrawerItems() {
+        TextView head = tv("指挥棒", 20, C_TITLE, true);
+        head.setPadding(dp(18), dp(20), dp(18), dp(14));
+        drawer.addView(head);
+        String[] icons = {"🔓", "🔒", "⚙", "🌐", "🔖", "▦"};
+        for (int i = 0; i < PAGE_TITLES.length; i++) {
+            final int idx = i;
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.HORIZONTAL);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(dp(18), dp(14), dp(18), dp(14));
+            TextView ic = tv(icons[i], 18, C_ACCENT, true);
+            ic.setLayoutParams(new LinearLayout.LayoutParams(dp(28),
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            TextView tx = tv(PAGE_TITLES[i], 16, C_TITLE, false);
+            item.addView(ic);
+            item.addView(tx);
+            item.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { switchPage(idx); }
+            });
+            drawer.addView(item);
+        }
+    }
+
+    private void switchPage(int idx) {
+        currentPage = idx;
+        contentFrame.removeAllViews();
+        View page;
+        switch (idx) {
+            case 1: page = NavPages.buildEncrypt(this); break;
+            case 2: page = NavPages.buildSettings(this); break;
+            case 3: page = NavPages.buildCrawler(this); break;
+            case 4: page = NavPages.buildBookmarks(this); break;
+            case 5: page = NavPages.buildQr(this); break;
+            default: page = crackerView;
+        }
+        contentFrame.addView(page, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        topTitle.setText(PAGE_TITLES[idx]);
+        closeDrawer();
+    }
+
+    private void openDrawer() {
+        mask.setVisibility(View.VISIBLE);
+        drawer.setVisibility(View.VISIBLE);
+    }
+
+    private void closeDrawer() {
+        mask.setVisibility(View.GONE);
+        drawer.setVisibility(View.GONE);
+    }
+
+    private View buildCrackerView() {
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(C_PAGE);
         LinearLayout root = new LinearLayout(this);
@@ -277,7 +404,7 @@ public class MainActivity extends Activity {
         });
         root.addView(btnExportLog);
 
-        setContentView(scroll);
+        return scroll;
     }
 
     private Spinner spinner(LinearLayout parent, String[] items) {
