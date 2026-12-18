@@ -188,7 +188,7 @@ public final class NavPages {
         about.addView(tv(act, "关于", 16, C_TITLE, true));
         about.addView(tv(act, "应用名：指挥棒", 13, C_TITLE, false));
         about.addView(tv(act, "包名：" + act.getPackageName(), 13, C_SUB, false));
-        about.addView(tv(act, "版本：1.4.0 (versionCode 7)", 13, C_SUB, false));
+        about.addView(tv(act, "版本：1.4.1 (versionCode 8)", 13, C_SUB, false));
         box.addView(about);
 
         return pageScroll(act, box);
