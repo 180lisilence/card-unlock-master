@@ -12,6 +12,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.method.ScrollingMovementMethod;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -134,6 +135,15 @@ public final class NavPages {
     static void copyText(Context c, String s) {
         ClipboardManager cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
         cm.setPrimaryClip(ClipData.newPlainText("文本", s));
+    }
+
+    /** 链接规范化：去空白，缺协议补 https://；非法返回空串。 */
+    static String normalizeUrl(String raw) {
+        if (raw == null) return "";
+        String u = raw.trim().replaceAll("\\s+", "");
+        if (u.length() == 0) return "";
+        if (!u.startsWith("http://") && !u.startsWith("https://")) u = "https://" + u;
+        return u;
     }
 
     // ==================== 1. 加密（占位）====================
@@ -275,10 +285,11 @@ public final class NavPages {
         final TextView result = tv(act, "", 13, C_TITLE, false);
         result.setTextIsSelectable(true);
         result.setTypeface(Typeface.MONOSPACE);
+        result.setMovementMethod(new ScrollingMovementMethod());
         result.setBackgroundDrawable(round(act, C_CARD, dp(act, 12)));
         result.setPadding(dp(act, 12), dp(act, 12), dp(act, 12), dp(act, 12));
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(act, 180));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(act, 200));
         rp.topMargin = dp(act, 10);
         result.setLayoutParams(rp);
         box.addView(result);
@@ -321,7 +332,17 @@ public final class NavPages {
                 WebFetcher.Result r = null;
                 String err = null;
                 try {
-                    r = WebFetcher.fetch(link);
+                    r = WebFetcher.fetch(link, new WebFetcher.StageListener() {
+                        @Override public void onStage(final String text) {
+                            final int p = text.startsWith("下载") ? 45 : text.startsWith("解析") ? 75 : 15;
+                            ui.post(new Runnable() {
+                                @Override public void run() {
+                                    tip.setText(text);
+                                    bar.setProgress(p);
+                                }
+                            });
+                        }
+                    });
                 } catch (Exception e) {
                     err = e.getMessage();
                 }
@@ -370,8 +391,8 @@ public final class NavPages {
     }
 
     private static void openUrl(Activity act, String url) {
-        if (url.length() == 0) { toast(act, "请先输入链接"); return; }
-        String u = url.startsWith("http") ? url : "https://" + url;
+        String u = normalizeUrl(url);
+        if (u.length() == 0) { toast(act, "请先输入链接"); return; }
         try {
             act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u)));
         } catch (Exception e) {
@@ -411,7 +432,7 @@ public final class NavPages {
                     if (!(tag instanceof EditText[])) continue;
                     EditText[] f = (EditText[]) tag;
                     String note = f[0].getText().toString().trim();
-                    String url = f[1].getText().toString().trim();
+                    String url = normalizeUrl(f[1].getText().toString());
                     if (url.length() == 0) continue;
                     boolean dup = false;
                     for (Store.Bookmark b : bookmarks) {
@@ -422,15 +443,26 @@ public final class NavPages {
                 Store.saveBookmarks(act, bookmarks);
                 rows.removeAllViews();
                 rows.addView(bookmarkInputRow(act, null, null));
-                renderBookmarkList(act, bookmarks, list);
+                renderBookmarkList(act, bookmarks, list, rows);
                 toast(act, "已保存 " + bookmarks.size() + " 条");
             }
         });
         box.addView(save);
 
+        Button clearAll = button(act, "清空全部收藏", C_DANGER, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (bookmarks.isEmpty()) { toast(act, "暂无收藏"); return; }
+                bookmarks.clear();
+                Store.saveBookmarks(act, bookmarks);
+                renderBookmarkList(act, bookmarks, list, rows);
+                toast(act, "已清空全部收藏");
+            }
+        });
+        box.addView(clearAll);
+
         box.addView(tv(act, "已收藏", 16, C_TITLE, true));
         box.addView(list);
-        renderBookmarkList(act, bookmarks, list);
+        renderBookmarkList(act, bookmarks, list, rows);
 
         return pageScroll(act, box);
     }
@@ -450,6 +482,8 @@ public final class NavPages {
         etNote.setTextSize(14);
         etNote.setTextColor(C_TITLE);
         etNote.setHintTextColor(C_SUB);
+        etNote.setBackgroundDrawable(round(act, C_FIELD, dp(act, 10)));
+        etNote.setPadding(dp(act, 12), dp(act, 10), dp(act, 12), dp(act, 10));
         if (note != null) etNote.setText(note);
         row.addView(etNote);
 
@@ -473,7 +507,7 @@ public final class NavPages {
     }
 
     private static void renderBookmarkList(final Activity act, final List<Store.Bookmark> bookmarks,
-                                           final LinearLayout list) {
+                                           final LinearLayout list, final LinearLayout rows) {
         list.removeAllViews();
         if (bookmarks.isEmpty()) {
             list.addView(tv(act, "暂无收藏链接", 13, C_SUB, false));
@@ -513,6 +547,21 @@ public final class NavPages {
             });
             row.addView(open);
 
+            Button edit = new Button(act);
+            edit.setText("编辑");
+            edit.setTextSize(13);
+            edit.setAllCaps(false);
+            edit.setTextColor(Color.WHITE);
+            edit.setBackgroundDrawable(round(act, C_ACCENT2, dp(act, 10)));
+            edit.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    rows.removeAllViews();
+                    rows.addView(bookmarkInputRow(act, b.note, b.url));
+                    toast(act, "已回填到输入行，修改后点保存");
+                }
+            });
+            row.addView(edit);
+
             Button del = new Button(act);
             del.setText("删除");
             del.setTextSize(13);
@@ -523,7 +572,7 @@ public final class NavPages {
                 @Override public void onClick(View v) {
                     bookmarks.remove(b);
                     Store.saveBookmarks(act, bookmarks);
-                    renderBookmarkList(act, bookmarks, list);
+                    renderBookmarkList(act, bookmarks, list, rows);
                 }
             });
             row.addView(del);
