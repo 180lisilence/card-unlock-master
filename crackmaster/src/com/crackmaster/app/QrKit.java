@@ -14,10 +14,13 @@ import com.google.zxing.MultiFormatWriter;
 import com.google.zxing.RGBLuminanceSource;
 import com.google.zxing.Result;
 import com.google.zxing.common.BitMatrix;
+import com.google.zxing.common.GlobalHistogramBinarizer;
 import com.google.zxing.common.HybridBinarizer;
 
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -27,11 +30,25 @@ public final class QrKit {
 
     private QrKit() {}
 
-    /** 文本 → 二维码 Bitmap（黑底白码以外的标准配色）。 */
+    /** 识别兜底支持的码制：QR 为主，常见一维码 / 数据矩阵一并兜底。 */
+    private static List<BarcodeFormat> FORMATS;
+    static {
+        FORMATS = new ArrayList<BarcodeFormat>();
+        FORMATS.add(BarcodeFormat.QR_CODE);
+        FORMATS.add(BarcodeFormat.DATA_MATRIX);
+        FORMATS.add(BarcodeFormat.EAN_13);
+        FORMATS.add(BarcodeFormat.EAN_8);
+        FORMATS.add(BarcodeFormat.UPC_A);
+        FORMATS.add(BarcodeFormat.CODE_128);
+        FORMATS.add(BarcodeFormat.CODE_39);
+    }
+
+    /** 文本 → 二维码 Bitmap（高容错纠错级别 H）。 */
     public static Bitmap encode(String text, int size) throws Exception {
         Map<EncodeHintType, Object> hints = new HashMap<EncodeHintType, Object>();
         hints.put(EncodeHintType.CHARACTER_SET, "UTF-8");
         hints.put(EncodeHintType.MARGIN, 1);
+        hints.put(EncodeHintType.ERROR_CORRECTION, com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.H);
         MultiFormatWriter writer = new MultiFormatWriter();
         BitMatrix matrix = writer.encode(text, BarcodeFormat.QR_CODE, size, size, hints);
         int w = matrix.getWidth();
@@ -55,12 +72,25 @@ public final class QrKit {
         int[] pixels = new int[w * h];
         bmp.getPixels(pixels, 0, w, 0, 0, w, h);
         RGBLuminanceSource source = new RGBLuminanceSource(w, h, pixels);
-        BinaryBitmap bitmap = new BinaryBitmap(new HybridBinarizer(source));
-        MultiFormatReader reader = new MultiFormatReader();
+
         Map<DecodeHintType, Object> hints = new HashMap<DecodeHintType, Object>();
         hints.put(DecodeHintType.CHARACTER_SET, "UTF-8");
-        hints.put(DecodeHintType.POSSIBLE_FORMATS, BarcodeFormat.QR_CODE);
-        Result r = reader.decode(bitmap, hints);
+        hints.put(DecodeHintType.POSSIBLE_FORMATS, FORMATS);
+        hints.put(DecodeHintType.TRY_HARDER, Boolean.TRUE);
+
+        Result r = null;
+        // 先 HybridBinarizer（结构清晰的码识别率高），失败再 GlobalHistogram（低对比 / 明暗不均兜底）
+        try {
+            MultiFormatReader reader = new MultiFormatReader();
+            r = reader.decode(new BinaryBitmap(new HybridBinarizer(source)), hints);
+        } catch (Exception e) {
+            try {
+                MultiFormatReader reader2 = new MultiFormatReader();
+                r = reader2.decode(new BinaryBitmap(new GlobalHistogramBinarizer(source)), hints);
+            } catch (Exception ignore) {
+                r = null;
+            }
+        }
         return r == null ? null : r.getText();
     }
 
