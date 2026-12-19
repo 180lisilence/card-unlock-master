@@ -9,23 +9,32 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 网页正文抓取：HTTP GET → 解码 → 去除脚本/样式/标签 → 纯文本。
- * 不引入第三方 HTTP 库，仅用 JDK。
+ * 网页正文抓取：HTTP GET → 解码 → 去噪去标签 → 纯文本。
+ * 不引入第三方 HTTP / 正文库，仅用 JDK。
  */
 public final class WebFetcher {
 
     private WebFetcher() {}
 
+    /** 阶段回调（连接 / 下载 / 解析），可空。 */
+    public interface StageListener { void onStage(String text); }
+
     public static class Result {
         public String title;
         public String text;
         public String finalUrl;
+        public int statusCode;
     }
 
     public static Result fetch(String link) throws Exception {
+        return fetch(link, null);
+    }
+
+    public static Result fetch(String link, StageListener stage) throws Exception {
         String u = link.trim();
         if (!u.startsWith("http://") && !u.startsWith("https://")) u = "https://" + u;
 
+        if (stage != null) stage.onStage("连接中 ...");
         HttpURLConnection conn = null;
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         try {
@@ -38,7 +47,9 @@ public final class WebFetcher {
             conn.setRequestProperty("User-Agent",
                     "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36");
             int code = conn.getResponseCode();
-            InputStream in = conn.getInputStream();
+            if (stage != null) stage.onStage("下载页面 ...");
+            InputStream in = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+            if (in == null) in = conn.getInputStream();
             byte[] buf = new byte[8192];
             int n;
             while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
@@ -46,12 +57,14 @@ public final class WebFetcher {
 
             String charset = pickCharset(conn.getContentType(), bos.toString("ISO-8859-1"));
             String html = new String(bos.toByteArray(), charset);
+
+            if (stage != null) stage.onStage("解析正文 ...");
             Result r = new Result();
             r.finalUrl = conn.getURL().toString();
+            r.statusCode = code;
             r.title = extractTitle(html);
             r.text = extractText(html);
             if (code < 200 || code >= 300) {
-                // 非 2xx 仍给出正文，但标注状态码
                 r.text = "[HTTP " + code + "]\n" + r.text;
             }
             return r;
@@ -90,22 +103,34 @@ public final class WebFetcher {
         String h = html;
         // 去注释
         h = h.replaceAll("(?s)<!--.*?-->", " ");
-        // 去脚本/样式/头部
-        h = h.replaceAll("(?s)<script[^>]*>.*?</script>", " ");
-        h = h.replaceAll("(?s)<style[^>]*>.*?</style>", " ");
-        h = h.replaceAll("(?s)<head[^>]*>.*?</head>", " ");
+        // 整块去掉：脚本 / 样式 / 头部 / 非正文控件 / 导航 / 侧栏 / 页脚 / 页眉 / 图表
+        h = h.replaceAll("(?is)<script[^>]*>.*?</script>", " ");
+        h = h.replaceAll("(?is)<style[^>]*>.*?</style>", " ");
+        h = h.replaceAll("(?is)<head[^>]*>.*?</head>", " ");
+        h = h.replaceAll("(?is)<noscript[^>]*>.*?</noscript>", " ");
+        h = h.replaceAll("(?is)<iframe[^>]*>.*?</iframe>", " ");
+        h = h.replaceAll("(?is)<(nav|aside|footer|header|address|figure|figcaption|form)[^>]*>.*?</\\1>", " ");
+        // 去 class/id 含评论 / 广告 / 推荐 / 侧栏关键字的整块（保守匹配，失败不影响主流程）
+        h = h.replaceAll("(?is)<(div|section|article|ul|li|span|p)[^>]*(class|id)\\s*=\\s*\"[^\"]*(comment|reply|disqus|advert|advertisement|ad-banner|sponsor|related|recommend|sidebar|share|social)[^\"]*\"[^>]*>.*?</\\1>", " ");
+
         // 块级标签转换行
-        h = h.replaceAll("(?i)<(br|/p|/div|/li|/h[1-6]|/tr|/section|/article|/blockquote)[^>]*>", "\n");
-        h = h.replaceAll("(?i)<p[^>]*>|<div[^>]*>|<li[^>]*>", "\n");
+        h = h.replaceAll("(?i)<(br|/p|/div|/li|/h[1-6]|/tr|/section|/article|/blockquote|/ul|/ol|/table|/figure)[^>]*>", "\n");
+        h = h.replaceAll("(?i)<p[^>]*>|<div[^>]*>|<li[^>]*>|<h[1-6][^>]*>", "\n");
         // 去其余标签
         h = h.replaceAll("<[^>]+>", " ");
         h = decodeEntities(h);
-        // 收敛空白
+
         StringBuilder out = new StringBuilder();
         String[] lines = h.split("\n");
+        String prev = null;
         for (String line : lines) {
             String t = line.replaceAll("[ \\t\\u00A0]+", " ").trim();
             if (t.length() == 0) continue;
+            // 去纯符号 / 标点行（至少保留一个汉字、字母或数字）
+            if (!t.matches(".*[\\p{L}0-9].*")) continue;
+            // 去掉行内重复短行（如连续相同的导航词）
+            if (t.equals(prev)) continue;
+            prev = t;
             out.append(t).append("\n");
         }
         return out.toString().trim();
@@ -116,7 +141,6 @@ public final class WebFetcher {
         s = s.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<")
              .replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'")
              .replace("&apos;", "'").replace("&hellip;", "…");
-        // 数字实体 &#nnn;
         Matcher m = Pattern.compile("&#(\\d+);").matcher(s);
         StringBuffer sb = new StringBuffer();
         while (m.find()) {
