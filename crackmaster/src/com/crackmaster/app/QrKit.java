@@ -2,6 +2,9 @@ package com.crackmaster.app;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.app.Activity;
 
@@ -43,8 +46,18 @@ public final class QrKit {
         FORMATS.add(BarcodeFormat.CODE_39);
     }
 
-    /** 文本 → 二维码 Bitmap（高容错纠错级别 H）。 */
+    /** 文本 → 二维码 Bitmap（高容错纠错 H，默认配色）。 */
     public static Bitmap encode(String text, int size) throws Exception {
+        return encode(text, size, 0xFF1A1A2E, 0xFFFFFFFF, null);
+    }
+
+    /**
+     * 文本 → 二维码 Bitmap。
+     * @param fg   前景色 ARGB
+     * @param bg   背景色 ARGB
+     * @param logo 居中叠加的小图（可空）
+     */
+    public static Bitmap encode(String text, int size, int fg, int bg, Bitmap logo) throws Exception {
         Map<EncodeHintType, Object> hints = new HashMap<EncodeHintType, Object>();
         hints.put(EncodeHintType.CHARACTER_SET, "UTF-8");
         hints.put(EncodeHintType.MARGIN, 1);
@@ -54,14 +67,38 @@ public final class QrKit {
         int w = matrix.getWidth();
         int h = matrix.getHeight();
         Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        int black = 0xFF1A1A2E;
-        int white = 0xFFFFFFFF;
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
-                bmp.setPixel(x, y, matrix.get(x, y) ? black : white);
+                bmp.setPixel(x, y, matrix.get(x, y) ? fg : bg);
             }
         }
+        if (logo != null) {
+            int lw = w / 5;
+            int lh = logo.getWidth() * lw / Math.max(1, logo.getWidth());
+            lh = Math.min(lh, h / 5);
+            Bitmap scaled = Bitmap.createScaledBitmap(logo, lw, lh, true);
+            Canvas cv = new Canvas(bmp);
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            int lx = (w - lw) / 2;
+            int ly = (h - lh) / 2;
+            // 白色衬底，避免 Logo 压在码点上降低识别率
+            cv.drawRect(new Rect(lx - 4, ly - 4, lx + lw + 4, ly + lh + 4), p);
+            cv.drawBitmap(scaled, lx, ly, null);
+        }
         return bmp;
+    }
+
+    /** 批量生成：逐条出码，失败条目跳过（null 占位）。 */
+    public static List<Bitmap> encodeBatch(List<String> texts, int size) {
+        List<Bitmap> out = new ArrayList<Bitmap>();
+        for (String t : texts) {
+            try {
+                out.add(encode(t, size));
+            } catch (Exception e) {
+                out.add(null);
+            }
+        }
+        return out;
     }
 
     /** Bitmap → 解码文本；识别不到返回 null。 */
@@ -79,7 +116,6 @@ public final class QrKit {
         hints.put(DecodeHintType.TRY_HARDER, Boolean.TRUE);
 
         Result r = null;
-        // 先 HybridBinarizer（结构清晰的码识别率高），失败再 GlobalHistogram（低对比 / 明暗不均兜底）
         try {
             MultiFormatReader reader = new MultiFormatReader();
             r = reader.decode(new BinaryBitmap(new HybridBinarizer(source)), hints);
