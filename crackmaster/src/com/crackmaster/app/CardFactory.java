@@ -66,6 +66,19 @@ public final class CardFactory {
         }
     }
 
+    /** 对原始字节算 MD5（文件哈希比对用）。 */
+    public static String md5Bytes(byte[] data) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("MD5");
+            byte[] d = md.digest(data);
+            StringBuilder sb = new StringBuilder(d.length * 2);
+            for (byte b : d) sb.append(String.format("%02x", Integer.valueOf(b & 255)));
+            return sb.toString();
+        } catch (Exception e) {
+            throw new RuntimeException("MD5 计算失败", e);
+        }
+    }
+
     private static String hmac(String alg, String key, String data) {
         try {
             Mac mac = Mac.getInstance(alg);
@@ -231,5 +244,26 @@ public final class CardFactory {
     /** 测试/校验用：校验类型编号是否在合法范围（0-9）。 */
     public static void typeCharWrap(int typeCode, Format format) {
         typeChar(typeCode, format);
+    }
+
+    /**
+     * 本地校验一张卡密是否与密钥 / 设备码匹配（复算 HMAC 校验段 + 设备指纹段）。
+     * 不联网；远程校验由上层在配置了服务器地址后另行请求。
+     */
+    public static boolean verify(String key, String deviceCode, String card,
+                                 Format format, Length length) {
+        if (key == null || key.isEmpty() || !isValidDeviceCode(deviceCode) || card == null) return false;
+        boolean digit = format == Format.DIGIT;
+        int[] seg = segments(format, length);
+        int typeLen = seg[0], fpLen = seg[1], randBLen = seg[2], randALen = seg[3], chkLen = seg[4];
+        int bodyLen = typeLen + fpLen + randBLen + randALen;
+        if (card.length() != bodyLen + chkLen) return false;
+        String fp = card.substring(typeLen, typeLen + fpLen);
+        String body = card.substring(0, bodyLen);
+        String chk = card.substring(bodyLen);
+        if (!fp.equals(deviceFingerprint(deviceCode, fpLen, digit))) return false;
+        String hash = computeHash(key, body + deviceCode, length);
+        String exp = digit ? extractDigits(hash, chkLen) : extractBase36(hash, chkLen);
+        return exp.equalsIgnoreCase(chk);
     }
 }
