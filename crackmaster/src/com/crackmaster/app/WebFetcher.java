@@ -5,11 +5,14 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.Charset;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 网页正文抓取：HTTP GET → 解码 → 去噪去标签 → 纯文本。
+ * 网页正文抓取：HTTP GET → 解码 → 去噪去标签 → 纯文本；顺带提取站内链接与素材直链。
  * 不引入第三方 HTTP / 正文库，仅用 JDK。
  */
 public final class WebFetcher {
@@ -24,6 +27,10 @@ public final class WebFetcher {
         public String text;
         public String finalUrl;
         public int statusCode;
+        /** 同站内链（绝对化、去重）。 */
+        public List<String> links = new ArrayList<String>();
+        /** 图片与附件直链（绝对化、去重）。 */
+        public List<String> assets = new ArrayList<String>();
     }
 
     public static Result fetch(String link) throws Exception {
@@ -64,6 +71,7 @@ public final class WebFetcher {
             r.statusCode = code;
             r.title = extractTitle(html);
             r.text = extractText(html);
+            extractLinks(html, r.finalUrl, r);
             if (code < 200 || code >= 300) {
                 r.text = "[HTTP " + code + "]\n" + r.text;
             }
@@ -110,7 +118,7 @@ public final class WebFetcher {
         h = h.replaceAll("(?is)<noscript[^>]*>.*?</noscript>", " ");
         h = h.replaceAll("(?is)<iframe[^>]*>.*?</iframe>", " ");
         h = h.replaceAll("(?is)<(nav|aside|footer|header|address|figure|figcaption|form)[^>]*>.*?</\\1>", " ");
-        // 去 class/id 含评论 / 广告 / 推荐 / 侧栏关键字的整块（保守匹配，失败不影响主流程）
+        // 去 class/id 含评论 / 广告 / 推荐 / 侧栏关键字的整块
         h = h.replaceAll("(?is)<(div|section|article|ul|li|span|p)[^>]*(class|id)\\s*=\\s*\"[^\"]*(comment|reply|disqus|advert|advertisement|ad-banner|sponsor|related|recommend|sidebar|share|social)[^\"]*\"[^>]*>.*?</\\1>", " ");
 
         // 块级标签转换行
@@ -126,14 +134,56 @@ public final class WebFetcher {
         for (String line : lines) {
             String t = line.replaceAll("[ \\t\\u00A0]+", " ").trim();
             if (t.length() == 0) continue;
-            // 去纯符号 / 标点行（至少保留一个汉字、字母或数字）
             if (!t.matches(".*[\\p{L}0-9].*")) continue;
-            // 去掉行内重复短行（如连续相同的导航词）
             if (t.equals(prev)) continue;
             prev = t;
             out.append(t).append("\n");
         }
         return out.toString().trim();
+    }
+
+    // ==================== 链接 / 素材提取 ====================
+
+    private static final Pattern HREF = Pattern.compile("(?is)<a[^>]+href\\s*=\\s*[\"']([^\"'#]+)[\"']");
+    private static final Pattern IMG = Pattern.compile("(?is)<img[^>]+src\\s*=\\s*[\"']([^\"']+)[\"']");
+    private static final Pattern ATTACH = Pattern.compile("(?i)\\.(pdf|zip|apk|rar|7z|doc|docx|xls|xlsx|ppt|pptx|mp4|mp3)$");
+
+    private static void extractLinks(String html, String baseUrl, Result r) {
+        String baseHost = hostOf(baseUrl);
+        LinkedHashSet<String> links = new LinkedHashSet<String>();
+        LinkedHashSet<String> assets = new LinkedHashSet<String>();
+
+        Matcher hm = HREF.matcher(html);
+        while (hm.find()) {
+            String abs = absolutize(baseUrl, hm.group(1));
+            if (abs == null) continue;
+            if (ATTACH.matcher(abs).find()) { assets.add(abs); continue; }
+            if (hostOf(abs) != null && hostOf(abs).equals(baseHost)) links.add(abs);
+        }
+        Matcher im = IMG.matcher(html);
+        while (im.find()) {
+            String abs = absolutize(baseUrl, im.group(1));
+            if (abs != null) assets.add(abs);
+        }
+
+        r.links = new ArrayList<String>(links);
+        r.assets = new ArrayList<String>(assets);
+    }
+
+    private static String hostOf(String url) {
+        try { return new URL(url).getHost(); } catch (Exception e) { return null; }
+    }
+
+    private static String absolutize(String base, String rel) {
+        if (rel == null) return null;
+        String r = rel.trim();
+        if (r.startsWith("mailto:") || r.startsWith("javascript:") || r.startsWith("tel:")) return null;
+        try {
+            URL u = new URL(new URL(base), r);
+            return u.toString();
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private static String decodeEntities(String s) {
