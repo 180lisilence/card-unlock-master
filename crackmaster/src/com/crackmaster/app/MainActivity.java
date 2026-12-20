@@ -37,7 +37,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * 解卡大师主界面。
@@ -51,16 +55,16 @@ public class MainActivity extends Activity {
 
     private static final int REQ_PICK = 1001;
 
-    private static final int C_TITLE = Color.parseColor("#1A1A2E");
-    private static final int C_SUB = Color.parseColor("#6B7280");
-    private static final int C_ACCENT = Color.parseColor("#4F46E5");
-    private static final int C_ACCENT2 = Color.parseColor("#7C3AED");
-    private static final int C_DANGER = Color.parseColor("#DC2626");
-    private static final int C_WARN = Color.parseColor("#D97706");
-    private static final int C_OK = Color.parseColor("#059669");
-    private static final int C_CARD = Color.parseColor("#FFFFFF");
-    private static final int C_PAGE = Color.parseColor("#F3F4F6");
-    private static final int C_FIELD = Color.parseColor("#EEF0F4");
+    private static int C_TITLE = Color.parseColor("#1A1A2E");
+    private static int C_SUB = Color.parseColor("#6B7280");
+    private static int C_ACCENT = Color.parseColor("#4F46E5");
+    private static int C_ACCENT2 = Color.parseColor("#7C3AED");
+    private static int C_DANGER = Color.parseColor("#DC2626");
+    private static int C_WARN = Color.parseColor("#D97706");
+    private static int C_OK = Color.parseColor("#059669");
+    private static int C_CARD = Color.parseColor("#FFFFFF");
+    private static int C_PAGE = Color.parseColor("#F3F4F6");
+    private static int C_FIELD = Color.parseColor("#EEF0F4");
 
     private EditText etKey;
     private EditText etDevice;
@@ -76,6 +80,9 @@ public class MainActivity extends Activity {
     private Button btnInstall;
     private Button btnUninstall;
     private File pickedApk;
+    private final java.util.List<File> pendingApks = new java.util.ArrayList<File>();
+    private final java.util.List<String> crackRecords = new java.util.ArrayList<String>();
+    private boolean cracking;
     private final LogStore logStore = new LogStore();
     private File crackedApk;
     private String pickedPkg;        // 从二进制 manifest 解析出的原版包名
@@ -100,6 +107,16 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Theme.apply(this);
+        C_TITLE = Theme.title();
+        C_SUB = Theme.sub();
+        C_ACCENT = Theme.accent();
+        C_ACCENT2 = Theme.accent2();
+        C_DANGER = Theme.danger();
+        C_OK = Theme.ok();
+        C_CARD = Theme.card();
+        C_PAGE = Theme.page();
+        C_FIELD = Theme.field();
         try {
             keystore = readAsset(AppConfig.KEYSTORE_ASSET);
         } catch (Exception e) {
@@ -380,12 +397,13 @@ public class MainActivity extends Activity {
 
         // ---- 第一步：选择 APK ----
         root.addView(tv("第一步 · 选择被锁 APK", 16, C_ACCENT, true));
-        root.addView(button("选择 APK 文件", C_ACCENT, new View.OnClickListener() {
+        root.addView(button("选择 APK 文件（可多选）", C_ACCENT, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
                 i.setType("*/*");
+                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 startActivityForResult(i, REQ_PICK);
             }
         }));
@@ -433,10 +451,10 @@ public class MainActivity extends Activity {
         root.addView(tv("方式 B · 一键破解（免卡密）", 16, C_DANGER, true));
         root.addView(tv("直接修补验证模块：isValid / verifyInternal / isExpired 恒为真，"
                 + "重打包并签名，输出破解版 APK。安装后点开直达原功能，无需任何卡密。", 12, C_SUB, false));
-        root.addView(button("开始破解并输出 APK", C_DANGER, new View.OnClickListener() {
+        root.addView(button("开始破解并输出 APK（逐条队列）", C_DANGER, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                doCrack();
+                doCrackQueue();
             }
         }));
         tvCrackResult = tv("", 13, C_SUB, false);
@@ -838,6 +856,15 @@ public class MainActivity extends Activity {
             String fname = "crackmaster-log-" + System.currentTimeMillis() + ".txt";
             File out = new File(dir, fname);
             long bytes = logStore.exportTo(out);
+            if (!crackRecords.isEmpty()) {
+                FileOutputStream rec = new FileOutputStream(out, true);
+                try {
+                    StringBuilder sb = new StringBuilder("\n\n===== 破解记录 =====\n");
+                    for (String r : crackRecords) sb.append(r).append('\n');
+                    rec.write(sb.toString().getBytes("UTF-8"));
+                } finally { rec.close(); }
+                bytes = out.length();
+            }
             Uri u = Uri.parse("content://" + CrackProvider.AUTHORITY + "/" + fname);
             Intent share = new Intent(Intent.ACTION_SEND);
             share.setType("text/plain");
@@ -871,13 +898,32 @@ public class MainActivity extends Activity {
             }
             return;
         }
-        if (req != REQ_PICK || res != RESULT_OK || data == null || data.getData() == null) return;
-        final Uri uri = data.getData();
+        if (req == NavPages.REQ_PICK_BOOKMARK_HTML) {
+            if (res == RESULT_OK && data != null) NavPages.handlePickBookmark(this, data.getData());
+            return;
+        }
+        if (req == NavPages.REQ_PICK_QR_LOGO) {
+            if (res == RESULT_OK && data != null) NavPages.handlePickLogo(this, data.getData());
+            return;
+        }
+        if (req == NavPages.REQ_PICK_BACKUP) {
+            if (res == RESULT_OK && data != null) NavPages.handlePickBackup(this, data.getData());
+            return;
+        }
+        if (req != REQ_PICK || res != RESULT_OK || data == null) return;
+        final List<Uri> uris = new ArrayList<Uri>();
+        if (data.getClipData() != null) {
+            for (int i = 0; i < data.getClipData().getItemCount(); i++) {
+                uris.add(data.getClipData().getItemAt(i).getUri());
+            }
+        } else if (data.getData() != null) {
+            uris.add(data.getData());
+        }
+        if (uris.isEmpty()) return;
         new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
-                    // 先清掉历史 picked 缓存（含旧哈希命名），再写当前缓存，避免缓存目录堆积。
                     File dir = getCacheDir();
                     File[] olds = dir.listFiles(new java.io.FileFilter() {
                         @Override
@@ -886,57 +932,47 @@ public class MainActivity extends Activity {
                             return n.startsWith("picked-") && n.endsWith(".apk");
                         }
                     });
-                    if (olds != null) {
-                        for (File o : olds) o.delete();
-                    }
-                    File cache = new File(dir, "picked-current.apk");
-                    InputStream in = getContentResolver().openInputStream(uri);
-                    try {
-                        FileOutputStream out = new FileOutputStream(cache);
+                    if (olds != null) for (File o : olds) o.delete();
+                    pendingApks.clear();
+
+                    final StringBuilder sb = new StringBuilder();
+                    int idx = 0;
+                    for (Uri uri : uris) {
+                        File cache = new File(dir, "picked-" + idx + ".apk");
+                        InputStream in = getContentResolver().openInputStream(uri);
                         try {
-                            byte[] buf = new byte[8192];
-                            int n;
-                            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                            FileOutputStream out = new FileOutputStream(cache);
+                            try {
+                                byte[] buf = new byte[8192];
+                                int n;
+                                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                            } finally {
+                                out.close();
+                            }
                         } finally {
-                            out.close();
+                            in.close();
                         }
-                    } finally {
-                        in.close();
+                        ApkAnalyzer.Report r = ApkAnalyzer.scan(cache);
+                        pendingApks.add(cache);
+                        if (idx == 0) {
+                            pickedApk = cache;
+                            pickedPkg = r.pkgName;
+                            pickedLabel = r.appLabel;
+                            if (r.cfgKey != null) etKey.setText(r.cfgKey);
+                        }
+                        sb.append("[").append(idx + 1).append("] ").append(uri.getLastPathSegment()).append('\n');
+                        sb.append("  包名: ").append(r.pkgName == null ? "?" : r.pkgName)
+                          .append("  版本: ").append(r.versionName == null ? "?" : r.versionName)
+                          .append(" (").append(r.apkSize).append("B)\n");
+                        sb.append("  卡密 dex: ").append(r.licenseDexes.isEmpty() ? "未检测到" : r.licenseDexes).append('\n');
+                        idx++;
                     }
-                    pickedApk = cache;
-                    final ApkAnalyzer.Report r = ApkAnalyzer.scan(cache);
+                    sb.append("\n队列共 ").append(pendingApks.size()).append(" 个，点「开始破解」逐条处理");
                     ui.post(new Runnable() {
                         @Override
                         public void run() {
-                            StringBuilder sb = new StringBuilder();
-                            sb.append("已选择: ").append(uri.getLastPathSegment()).append('\n');
-                            sb.append("dex: ").append(r.allDexes).append('\n');
-                            sb.append("卡密模块 dex: ").append(r.licenseDexes.isEmpty() ? "未检测到" : r.licenseDexes).append('\n');
-                            sb.append("manifest 含验证页: ").append(r.hasGateInManifest).append('\n');
-                            pickedPkg = r.pkgName;
-                            pickedLabel = r.appLabel;
-                            if (r.pkgName != null) {
-                                sb.append("包名: ").append(r.pkgName).append('\n');
-                                sb.append("应用名: ").append(r.appLabel == null ? "(取不到)" : r.appLabel).append('\n');
-                                sb.append("版本: ").append(r.versionName == null ? "?" : r.versionName)
-                                  .append(" (code ").append(r.versionCode).append(")\n");
-                            }
-                            if (r.cfgKey != null) {
-                                sb.append("提取到共享密钥: ").append(r.cfgKey).append('\n');
-                                etKey.setText(r.cfgKey);
-                            } else {
-                                sb.append("未找到 license_cfg.txt（可手动输入密钥）\n");
-                            }
-                            if (!r.licenseDexes.isEmpty()) {
-                                sb.append("状态: 已识别为被注入应用，可发卡或直接破解");
-                            } else if (r.otherVerifyPackage != null) {
-                                sb.append("状态: 检测到 ").append(r.otherVerifyPackage)
-                                  .append(" 验证模块，与本工具适配的 verify2 版本不一致，破解/发卡可能不适用");
-                            } else {
-                                sb.append("状态: 未识别到 verify2 模块（可能非本工具注入）");
-                            }
                             tvReport.setText(sb.toString());
-                            log("已加载 APK: " + cache.getAbsolutePath() + " (" + r.apkSize + " 字节)");
+                            log("已载入队列 " + pendingApks.size() + " 个 APK");
                             refreshOriginalState();
                         }
                     });
@@ -950,5 +986,98 @@ public class MainActivity extends Activity {
                 }
             }
         }).start();
+    }
+
+    // ==================== 批量破解队列 ====================
+
+    private void doCrackQueue() {
+        if (cracking) { Toast.makeText(this, "正在处理队列中", Toast.LENGTH_SHORT).show(); return; }
+        List<File> queue = new ArrayList<File>(pendingApks);
+        if (queue.isEmpty() && pickedApk != null) queue.add(pickedApk);
+        if (queue.isEmpty()) {
+            Toast.makeText(this, "请先选择被锁 APK", Toast.LENGTH_SHORT).show(); return;
+        }
+        if (keystore == null) {
+            Toast.makeText(this, "签名密钥库缺失，无法重签名", Toast.LENGTH_SHORT).show(); return;
+        }
+        cracking = true;
+        btnInstall.setVisibility(View.GONE);
+        tvCrackResult.setText("队列破解中，共 " + queue.size() + " 个 ...");
+        final List<File> tasks = queue;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                File dir = getExternalFilesDir(null);
+                int done = 0, ok = 0;
+                for (int i = 0; i < tasks.size(); i++) {
+                    final File src = tasks.get(i);
+                    try {
+                        ApkAnalyzer.Report before = ApkAnalyzer.scan(src);
+                        String beforeMd5 = CardFactory.md5Bytes(toBytes(src));
+                        String base = baseName(src.getName());
+                        final File out = new File(dir, base + "_cracked.apk");
+                        CrackEngine.crack(src, out, keystore, AppConfig.KEYSTORE_PASS, new CrackEngine.Log() {
+                            @Override public void log(String s) { MainActivity.this.log(s); }
+                        });
+                        ApkAnalyzer.Report after = ApkAnalyzer.scan(out);
+                        String afterMd5 = CardFactory.md5Bytes(toBytes(out));
+                        boolean pkgKept = eq(before.pkgName, after.pkgName);
+                        boolean verKept = eq(before.versionName, after.versionName);
+                        String flag = (pkgKept && verKept) ? "校验通过" : "异常：包名/版本变化";
+                        if (pkgKept && verKept) ok++;
+                        String record = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+                                .format(new Date()) + " | " + (before.pkgName == null ? "?" : before.pkgName)
+                                + " | " + (before.versionName == null ? "?" : before.versionName)
+                                + " | " + before.apkSize + "B | " + flag
+                                + " | " + out.length() + "B | " + out.getName();
+                        crackRecords.add(record);
+                        log("[" + (i + 1) + "/" + tasks.size() + "] " + base + " → " + flag
+                                + "（MD5 " + beforeMd5.substring(0, 8) + " → " + afterMd5.substring(0, 8) + "）");
+                        if (i == tasks.size() - 1) {
+                            crackedApk = out;
+                            pickedPkg = after.pkgName;
+                            pickedLabel = after.appLabel;
+                        }
+                        done++;
+                    } catch (final Throwable t) {
+                        crackRecords.add(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+                                .format(new Date()) + " | " + src.getName() + " | 失败 | " + t.getMessage());
+                        log("[" + (i + 1) + "/" + tasks.size() + "] " + src.getName() + " 失败: " + t.getMessage());
+                    }
+                }
+                final int fDone = done, fOk = ok;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        cracking = false;
+                        tvCrackResult.setText("队列完成：成功 " + fOk + " / " + tasks.size()
+                                + "，异常 " + (fDone - fOk));
+                        if (crackedApk != null) {
+                            btnInstall.setVisibility(View.VISIBLE);
+                            refreshOriginalState();
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private static boolean eq(String a, String b) {
+        return a == null ? b == null : a.equals(b);
+    }
+
+    private static String baseName(String name) {
+        int dot = name.lastIndexOf('.');
+        return dot > 0 ? name.substring(0, dot) : name;
+    }
+
+    private static byte[] toBytes(File f) throws Exception {
+        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        InputStream in = new java.io.FileInputStream(f);
+        try {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+        } finally { in.close(); }
+        return bos.toByteArray();
     }
 }
