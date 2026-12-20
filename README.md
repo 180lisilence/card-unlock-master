@@ -7,7 +7,7 @@
 | 项 | 值 |
 |---|---|
 | 包名 | `com.crackmaster.app` |
-| 当前版本 | 1.3.2（versionCode 6） |
+| 当前版本 | 1.7.0（versionCode 12） |
 | minSdk / targetSdk / compileSdk | 24 / 35 / 35 |
 | 签名 | v2 + v3（自签名） |
 | 市场编号 | 11 |
@@ -27,6 +27,7 @@
 - 原版协调：纯 Java AXML 解析真实包名 / 应用名 / 版本，探测原版安装状态，确认后直达系统卸载页，支持「先卸载并安装」联动。
 - 日志：环形缓冲 500 行 + 落盘 + 导出 / 分享。
 - 健壮性：选文件缓存按哈希命名防覆盖，>200MB 包体内存占用告警，补丁后二次校验。
+- v1.7.0 配套模块：卡密签发台（类型/格式/长度/数量/设备码绑定/本地 HMAC 复算校验/清单导出）；解卡多选队列与记录存档；链接爬取多页递归合并内链素材、TXT/JSON 导出与历史；收藏标签分组/搜索/HTML 书签导入；二维码模板/配色/Logo 叠加/批量拼接/历史；深浅主题与备份恢复。
 
 ## 适用范围与限制
 
@@ -73,8 +74,8 @@
 
 ```powershell
 cd crackmaster
-pwsh build.ps1                  # 默认 versionCode=6 / versionName=1.3.2
-pwsh build.ps1 -Code 6 -Name 1.3.2
+pwsh build.ps1                  # 默认 versionCode=12 / versionName=1.7.0
+pwsh build.ps1 -Code 12 -Name 1.7.0
 ```
 
 脚本自动完成：javac 编译 → 合并 class 打 jar → d8 出 dex → aapt2 链接 manifest → 组包 → zipalign 对齐 → apksigner 签名，并在末尾做 `apksigner verify` 与 `zipalign -c` 校验。
