@@ -30,11 +30,11 @@ import java.util.zip.ZipFile;
 public final class DexPatcher {
 
     /** 默认目标类（可通过 setTargetClass 改）。 */
-    public static String targetClass = AppConfig.CANDIDATE_CLASSES[0];
+    private static String targetClass = AppConfig.CANDIDATE_CLASSES[0];
     /** 候选目标类：注入器升级包名时按顺序探测，命中哪个就补丁哪个。 */
-    public static final String[] TARGET_CLASSES = AppConfig.CANDIDATE_CLASSES;
+    private static final String[] TARGET_CLASSES = AppConfig.CANDIDATE_CLASSES.clone();
     /** 默认修补的方法名（可通过 setPatchMethods 定制）。 */
-    public static String[] patchMethods = AppConfig.PATCH_METHODS;
+    private static String[] patchMethods = AppConfig.PATCH_METHODS.clone();
 
     private static final Charset UTF8 = Charset.forName("UTF-8");
 
@@ -55,7 +55,13 @@ public final class DexPatcher {
 
     public static void setTargetClass(String desc) { targetClass = desc; }
 
-    public static void setPatchMethods(String[] methods) { patchMethods = methods; }
+    public static String getTargetClass() { return targetClass; }
+
+    public static void setPatchMethods(String[] methods) {
+        patchMethods = methods == null ? AppConfig.PATCH_METHODS.clone() : methods.clone();
+    }
+
+    public static String[] getPatchMethods() { return patchMethods.clone(); }
 
     // ---------------- 小端读写 ----------------
     private static int u16(byte[] b, int o) { return (b[o] & 0xff) | ((b[o + 1] & 0xff) << 8); }
@@ -67,21 +73,22 @@ public final class DexPatcher {
         b[o] = (byte) v; b[o + 1] = (byte) (v >> 8); b[o + 2] = (byte) (v >> 16); b[o + 3] = (byte) (v >> 24);
     }
 
-    private static int readUleb128(byte[] b, int[] pos) {
+    private static int readUleb128(byte[] b, int[] pos) throws IOException {
         int result = 0, shift = 0;
         int i = pos[0];
         while (true) {
+            if (i >= b.length) throw new IOException("uleb128 读取越界");
             int c = b[i++] & 0xff;
             result |= (c & 0x7f) << shift;
             if ((c & 0x80) == 0) break;
             shift += 7;
-            if (shift > 28) throw new IllegalStateException("uleb128 过长");
+            if (shift > 28) throw new IOException("uleb128 过长");
         }
         pos[0] = i;
         return result;
     }
 
-    private static String stringAt(byte[] dex, int strIdx) {
+    private static String stringAt(byte[] dex, int strIdx) throws IOException {
         long idsOff = u32(dex, 0x3C);
         long itemOff = u32(dex, (int) (idsOff + (long) strIdx * 4));
         int[] pos = new int[]{(int) itemOff};
@@ -91,12 +98,12 @@ public final class DexPatcher {
         return new String(dex, s, e - s, UTF8);
     }
 
-    private static String typeAt(byte[] dex, int typeIdx) {
+    private static String typeAt(byte[] dex, int typeIdx) throws IOException {
         long off = u32(dex, 0x44) + (long) typeIdx * 4;
         return stringAt(dex, (int) u32(dex, (int) off));
     }
 
-    private static String methodNameAt(byte[] dex, int methodIdx) {
+    private static String methodNameAt(byte[] dex, int methodIdx) throws IOException {
         long off = u32(dex, 0x5C) + (long) methodIdx * 8;
         int nameIdx = (int) u32(dex, (int) off + 4);
         return stringAt(dex, nameIdx);
@@ -300,7 +307,9 @@ public final class DexPatcher {
     public static byte[] readFile(File f) throws IOException {
         RandomAccessFile raf = new RandomAccessFile(f, "r");
         try {
-            byte[] b = new byte[(int) raf.length()];
+            long len = raf.length();
+            if (len > Integer.MAX_VALUE) throw new IOException("文件过大(>2GB): " + f.getName());
+            byte[] b = new byte[(int) len];
             raf.readFully(b);
             return b;
         } finally {

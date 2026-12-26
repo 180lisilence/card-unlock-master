@@ -114,6 +114,8 @@ public class QrScanActivity extends Activity implements SurfaceHolder.Callback,
             }
         } catch (Exception ignore) {
             // 单帧识别失败，继续下一帧
+        } finally {
+            reader.reset();
         }
     }
 

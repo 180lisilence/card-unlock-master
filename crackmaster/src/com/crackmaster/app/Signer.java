@@ -23,11 +23,20 @@ public final class Signer {
      * @param pass   密钥库口令
      */
     public static void sign(File in, File out, byte[] pkcs12, String pass) throws Exception {
+        char[] pw = pass == null ? new char[0] : pass.toCharArray();
         KeyStore ks = KeyStore.getInstance(AppConfig.KEYSTORE_TYPE);
-        ks.load(new ByteArrayInputStream(pkcs12), pass.toCharArray());
-        String alias = ks.aliases().nextElement();
-        PrivateKey privateKey = (PrivateKey) ks.getKey(alias, pass.toCharArray());
+        ks.load(new ByteArrayInputStream(pkcs12), pw);
+        String alias = AppConfig.KEYSTORE_ALIAS;
+        if (!ks.containsAlias(alias)) {
+            java.util.Enumeration<String> en = ks.aliases();
+            if (!en.hasMoreElements()) throw new IllegalStateException("密钥库无可用别名");
+            alias = en.nextElement();
+        }
+        PrivateKey privateKey = (PrivateKey) ks.getKey(alias, pw);
         X509Certificate cert = (X509Certificate) ks.getCertificate(alias);
+        if (privateKey == null || cert == null) {
+            throw new IllegalStateException("密钥库缺少私钥或证书: " + alias);
+        }
         List<X509Certificate> certs = new ArrayList<X509Certificate>();
         certs.add(cert);
 

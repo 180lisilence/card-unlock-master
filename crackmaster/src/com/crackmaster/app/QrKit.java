@@ -3,6 +3,7 @@ package com.crackmaster.app;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.net.Uri;
@@ -22,6 +23,7 @@ import com.google.zxing.common.HybridBinarizer;
 
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,16 +36,17 @@ public final class QrKit {
     private QrKit() {}
 
     /** 识别兜底支持的码制：QR 为主，常见一维码 / 数据矩阵一并兜底。 */
-    private static List<BarcodeFormat> FORMATS;
+    private static final List<BarcodeFormat> FORMATS;
     static {
-        FORMATS = new ArrayList<BarcodeFormat>();
-        FORMATS.add(BarcodeFormat.QR_CODE);
-        FORMATS.add(BarcodeFormat.DATA_MATRIX);
-        FORMATS.add(BarcodeFormat.EAN_13);
-        FORMATS.add(BarcodeFormat.EAN_8);
-        FORMATS.add(BarcodeFormat.UPC_A);
-        FORMATS.add(BarcodeFormat.CODE_128);
-        FORMATS.add(BarcodeFormat.CODE_39);
+        List<BarcodeFormat> f = new ArrayList<BarcodeFormat>();
+        f.add(BarcodeFormat.QR_CODE);
+        f.add(BarcodeFormat.DATA_MATRIX);
+        f.add(BarcodeFormat.EAN_13);
+        f.add(BarcodeFormat.EAN_8);
+        f.add(BarcodeFormat.UPC_A);
+        f.add(BarcodeFormat.CODE_128);
+        f.add(BarcodeFormat.CODE_39);
+        FORMATS = Collections.unmodifiableList(f);
     }
 
     /** 文本 → 二维码 Bitmap（高容错纠错 H，默认配色）。 */
@@ -67,18 +70,33 @@ public final class QrKit {
         int w = matrix.getWidth();
         int h = matrix.getHeight();
         Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        int[] px = new int[w * h];
         for (int y = 0; y < h; y++) {
+            int row = y * w;
             for (int x = 0; x < w; x++) {
-                bmp.setPixel(x, y, matrix.get(x, y) ? fg : bg);
+                px[row + x] = matrix.get(x, y) ? fg : bg;
             }
         }
+        bmp.setPixels(px, 0, w, 0, 0, w, h);
         if (logo != null) {
-            int lw = w / 5;
-            int lh = logo.getWidth() * lw / Math.max(1, logo.getWidth());
-            lh = Math.min(lh, h / 5);
+            // 在 w/5 × h/5 的框内等比缩放，保持 Logo 宽高比
+            int maxLw = Math.max(1, w / 5);
+            int maxLh = Math.max(1, h / 5);
+            int lw, lh;
+            int lwRaw = logo.getWidth();
+            int lhRaw = logo.getHeight();
+            if (lwRaw <= 0 || lhRaw <= 0) {
+                lw = maxLw;
+                lh = maxLh;
+            } else {
+                double ratio = Math.min((double) maxLw / lwRaw, (double) maxLh / lhRaw);
+                lw = Math.max(1, (int) Math.round(lwRaw * ratio));
+                lh = Math.max(1, (int) Math.round(lhRaw * ratio));
+            }
             Bitmap scaled = Bitmap.createScaledBitmap(logo, lw, lh, true);
             Canvas cv = new Canvas(bmp);
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setColor(Color.WHITE);
             int lx = (w - lw) / 2;
             int ly = (h - lh) / 2;
             // 白色衬底，避免 Logo 压在码点上降低识别率

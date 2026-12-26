@@ -15,10 +15,15 @@ public final class CrackEngine {
 
     private CrackEngine() {}
 
+    /** 包体超过该大小(200MB)时在日志里提示重打包内存风险。 */
+    private static final long MAX_APK_SIZE = 200L * 1024 * 1024;
+
     public static class CrackResult {
         public File outputApk;
         public java.util.List<String> patchedDexes = new java.util.ArrayList<String>();
         public java.util.List<String> patchedMethods = new java.util.ArrayList<String>();
+        /** 原包是否带注入配置条目；为真时产物必须保留该条目。 */
+        public boolean expectCfg;
     }
 
     /**
@@ -35,8 +40,9 @@ public final class CrackEngine {
 
         // 1. 分析
         ApkAnalyzer.Report report = ApkAnalyzer.scan(srcApk);
+        result.expectCfg = report.cfgKey != null;
         log.log("分析完成: " + srcApk.getName() + " (" + report.apkSize + " 字节)");
-        if (report.apkSize > 200L * 1024 * 1024) {
+        if (report.apkSize > MAX_APK_SIZE) {
             log.log("  提示: 包体超过 200MB，重打包阶段内存占用偏高，如遇卡顿/失败请在真机低内存环境复测");
         }
         log.log("  dex 列表: " + report.allDexes);
@@ -58,7 +64,9 @@ public final class CrackEngine {
             for (String dexName : report.licenseDexes) {
                 byte[] data = ApkAnalyzer.readEntry(srcApk, dexName);
                 DexPatcher.Result pr = DexPatcher.patch(data, log);
-                zr.replace(dexName, data);
+                if (!zr.replace(dexName, data)) {
+                    throw new IllegalStateException("重打包未找到待替换 dex: " + dexName);
+                }
                 result.patchedDexes.add(dexName);
                 result.patchedMethods.addAll(pr.patchedMethods);
                 log.log("已打补丁: " + dexName + " → " + pr.patchedMethods
@@ -108,6 +116,9 @@ public final class CrackEngine {
                 }
             }
             if (!dexKept) throw new IllegalStateException("产物校验失败：被补丁的验证 dex 丢失");
+            if (result.expectCfg && !cfgKept) {
+                throw new IllegalStateException("产物校验失败：注入配置条目丢失");
+            }
             if (arscKept && !arscStored) {
                 throw new IllegalStateException("产物校验失败：resources.arsc 仍为压缩存储，R+ 安装会报 -124");
             }

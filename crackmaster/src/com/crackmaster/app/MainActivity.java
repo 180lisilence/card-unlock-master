@@ -82,6 +82,7 @@ public class MainActivity extends Activity {
     private File pickedApk;
     private final java.util.List<File> pendingApks = new java.util.ArrayList<File>();
     private final java.util.List<String> crackRecords = new java.util.ArrayList<String>();
+    private final Object queueLock = new Object();
     private boolean cracking;
     private final LogStore logStore = new LogStore();
     private File crackedApk;
@@ -619,57 +620,6 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    // ==================== 方式 B：破解 ====================
-
-    private void doCrack() {
-        if (pickedApk == null) {
-            Toast.makeText(this, "请先选择被锁 APK", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (keystore == null) {
-            Toast.makeText(this, "签名密钥库缺失，无法重签名", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        btnInstall.setVisibility(View.GONE);
-        tvCrackResult.setText("破解中，请稍候 ...");
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    File dir = getExternalFilesDir(null);
-                    String name = pickedApk.getName();
-                    int dot = name.lastIndexOf('.');
-                    String base = dot > 0 ? name.substring(0, dot) : name;
-                    final File out = new File(dir, base + "_cracked.apk");
-                    CrackEngine.crack(pickedApk, out, keystore, AppConfig.KEYSTORE_PASS, new CrackEngine.Log() {
-                        @Override
-                        public void log(String s) {
-                            MainActivity.this.log(s);
-                        }
-                    });
-                    crackedApk = out;
-                    ui.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            tvCrackResult.setText("破解完成:\n" + out.getAbsolutePath()
-                                    + "\n(" + out.length() + " 字节)");
-                            btnInstall.setVisibility(View.VISIBLE);
-                            refreshOriginalState();
-                        }
-                    });
-                } catch (final Throwable t) {
-                    ui.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            tvCrackResult.setText("破解失败: " + t.getMessage());
-                            log("破解失败: " + t);
-                        }
-                    });
-                }
-            }
-        }).start();
-    }
-
     // ==================== 原版卸载 ====================
 
     /**
@@ -933,9 +883,12 @@ public class MainActivity extends Activity {
                         }
                     });
                     if (olds != null) for (File o : olds) o.delete();
-                    pendingApks.clear();
+                    synchronized (queueLock) {
+                        pendingApks.clear();
+                    }
 
                     final StringBuilder sb = new StringBuilder();
+                    final String[] firstCfg = new String[1];
                     int idx = 0;
                     for (Uri uri : uris) {
                         File cache = new File(dir, "picked-" + idx + ".apk");
@@ -953,12 +906,14 @@ public class MainActivity extends Activity {
                             in.close();
                         }
                         ApkAnalyzer.Report r = ApkAnalyzer.scan(cache);
-                        pendingApks.add(cache);
+                        synchronized (queueLock) {
+                            pendingApks.add(cache);
+                        }
                         if (idx == 0) {
                             pickedApk = cache;
                             pickedPkg = r.pkgName;
                             pickedLabel = r.appLabel;
-                            if (r.cfgKey != null) etKey.setText(r.cfgKey);
+                            firstCfg[0] = r.cfgKey;
                         }
                         sb.append("[").append(idx + 1).append("] ").append(uri.getLastPathSegment()).append('\n');
                         sb.append("  包名: ").append(r.pkgName == null ? "?" : r.pkgName)
@@ -971,6 +926,7 @@ public class MainActivity extends Activity {
                     ui.post(new Runnable() {
                         @Override
                         public void run() {
+                            if (firstCfg[0] != null) etKey.setText(firstCfg[0]);
                             tvReport.setText(sb.toString());
                             log("已载入队列 " + pendingApks.size() + " 个 APK");
                             refreshOriginalState();
@@ -991,8 +947,11 @@ public class MainActivity extends Activity {
     // ==================== 批量破解队列 ====================
 
     private void doCrackQueue() {
-        if (cracking) { Toast.makeText(this, "正在处理队列中", Toast.LENGTH_SHORT).show(); return; }
-        List<File> queue = new ArrayList<File>(pendingApks);
+        List<File> queue;
+        synchronized (queueLock) {
+            if (cracking) { Toast.makeText(this, "正在处理队列中", Toast.LENGTH_SHORT).show(); return; }
+            queue = new ArrayList<File>(pendingApks);
+        }
         if (queue.isEmpty() && pickedApk != null) queue.add(pickedApk);
         if (queue.isEmpty()) {
             Toast.makeText(this, "请先选择被锁 APK", Toast.LENGTH_SHORT).show(); return;
@@ -1000,7 +959,7 @@ public class MainActivity extends Activity {
         if (keystore == null) {
             Toast.makeText(this, "签名密钥库缺失，无法重签名", Toast.LENGTH_SHORT).show(); return;
         }
-        cracking = true;
+        synchronized (queueLock) { cracking = true; }
         btnInstall.setVisibility(View.GONE);
         tvCrackResult.setText("队列破解中，共 " + queue.size() + " 个 ...");
         final List<File> tasks = queue;
@@ -1013,14 +972,14 @@ public class MainActivity extends Activity {
                     final File src = tasks.get(i);
                     try {
                         ApkAnalyzer.Report before = ApkAnalyzer.scan(src);
-                        String beforeMd5 = CardFactory.md5Bytes(toBytes(src));
+                        String beforeMd5 = md5File(src);
                         String base = baseName(src.getName());
                         final File out = new File(dir, base + "_cracked.apk");
                         CrackEngine.crack(src, out, keystore, AppConfig.KEYSTORE_PASS, new CrackEngine.Log() {
                             @Override public void log(String s) { MainActivity.this.log(s); }
                         });
                         ApkAnalyzer.Report after = ApkAnalyzer.scan(out);
-                        String afterMd5 = CardFactory.md5Bytes(toBytes(out));
+                        String afterMd5 = md5File(out);
                         boolean pkgKept = eq(before.pkgName, after.pkgName);
                         boolean verKept = eq(before.versionName, after.versionName);
                         String flag = (pkgKept && verKept) ? "校验通过" : "异常：包名/版本变化";
@@ -1030,7 +989,7 @@ public class MainActivity extends Activity {
                                 + " | " + (before.versionName == null ? "?" : before.versionName)
                                 + " | " + before.apkSize + "B | " + flag
                                 + " | " + out.length() + "B | " + out.getName();
-                        crackRecords.add(record);
+                        synchronized (queueLock) { crackRecords.add(record); }
                         log("[" + (i + 1) + "/" + tasks.size() + "] " + base + " → " + flag
                                 + "（MD5 " + beforeMd5.substring(0, 8) + " → " + afterMd5.substring(0, 8) + "）");
                         if (i == tasks.size() - 1) {
@@ -1040,8 +999,10 @@ public class MainActivity extends Activity {
                         }
                         done++;
                     } catch (final Throwable t) {
-                        crackRecords.add(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
-                                .format(new Date()) + " | " + src.getName() + " | 失败 | " + t.getMessage());
+                        synchronized (queueLock) {
+                            crackRecords.add(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+                                    .format(new Date()) + " | " + src.getName() + " | 失败 | " + t.getMessage());
+                        }
                         log("[" + (i + 1) + "/" + tasks.size() + "] " + src.getName() + " 失败: " + t.getMessage());
                     }
                 }
@@ -1070,14 +1031,17 @@ public class MainActivity extends Activity {
         return dot > 0 ? name.substring(0, dot) : name;
     }
 
-    private static byte[] toBytes(File f) throws Exception {
-        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+    /** 流式计算文件 MD5（小写 hex），避免整包读入内存。 */
+    private static String md5File(File f) throws Exception {
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
         InputStream in = new java.io.FileInputStream(f);
         try {
             byte[] buf = new byte[8192];
             int n;
-            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
         } finally { in.close(); }
-        return bos.toByteArray();
+        StringBuilder sb = new StringBuilder(32);
+        for (byte b : md.digest()) sb.append(String.format("%02x", Integer.valueOf(b & 255)));
+        return sb.toString();
     }
 }

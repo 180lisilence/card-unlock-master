@@ -141,7 +141,7 @@ public final class CardFactory {
     }
 
     // ==================== 分段表（与 LicenseVerify.getSegments 一致） ====================
-    // 返回 {类型位长, 设备指纹长, 随机段B长, 随机段A长, 校验段长}
+    // 返回 {类型位长, 设备指纹长, 随机段A长, 随机段B长, 校验段长}
 
     public static int[] segments(Format format, Length length) {
         boolean digit = format == Format.DIGIT;
@@ -180,7 +180,7 @@ public final class CardFactory {
      */
     public static String generate(String key, String deviceCode, int typeCode, Format format, Length length) {
         if (key == null || key.isEmpty()) throw new IllegalArgumentException("密钥不能为空");
-        if (deviceCode == null || deviceCode.length() != 16) throw new IllegalArgumentException("设备码必须为 16 位");
+        if (!isValidDeviceCode(deviceCode)) throw new IllegalArgumentException("设备码必须为 16 位大写字母/数字");
         boolean digit = format == Format.DIGIT;
         int[] seg = segments(format, length);
         int typeLen = seg[0], fpLen = seg[1], randBLen = seg[2], randALen = seg[3], chkLen = seg[4];
@@ -239,11 +239,6 @@ public final class CardFactory {
     /** 是否终身卡。 */
     public static boolean isLifetime(int typeCode) {
         return typeCode == TYPE_LIFETIME;
-    }
-
-    /** 测试/校验用：校验类型编号是否在合法范围（0-9）。 */
-    public static void typeCharWrap(int typeCode, Format format) {
-        typeChar(typeCode, format);
     }
 
     /**

@@ -37,6 +37,9 @@ public final class WebFetcher {
         return fetch(link, null);
     }
 
+    /** 单页读取上限：超过后截断，避免超大页面整页入内存 OOM。 */
+    private static final int MAX_BODY = 8 * 1024 * 1024;
+
     public static Result fetch(String link, StageListener stage) throws Exception {
         String u = link.trim();
         if (!u.startsWith("http://") && !u.startsWith("https://")) u = "https://" + u;
@@ -55,12 +58,19 @@ public final class WebFetcher {
                     "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36");
             int code = conn.getResponseCode();
             if (stage != null) stage.onStage("下载页面 ...");
-            InputStream in = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
-            if (in == null) in = conn.getInputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
-            in.close();
+            InputStream in = null;
+            try {
+                in = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+                if (in == null) in = conn.getInputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    bos.write(buf, 0, n);
+                    if (bos.size() > MAX_BODY) break;
+                }
+            } finally {
+                if (in != null) try { in.close(); } catch (Exception ignore) {}
+            }
 
             String charset = pickCharset(conn.getContentType(), bos.toString("ISO-8859-1"));
             String html = new String(bos.toByteArray(), charset);
@@ -162,7 +172,10 @@ public final class WebFetcher {
         }
         Matcher im = IMG.matcher(html);
         while (im.find()) {
-            String abs = absolutize(baseUrl, im.group(1));
+            String raw = im.group(1);
+            if (raw == null) continue;
+            if (raw.trim().startsWith("data:")) continue;
+            String abs = absolutize(baseUrl, raw);
             if (abs != null) assets.add(abs);
         }
 
@@ -195,7 +208,13 @@ public final class WebFetcher {
         StringBuffer sb = new StringBuffer();
         while (m.find()) {
             try {
-                m.appendReplacement(sb, String.valueOf((char) Integer.parseInt(m.group(1))));
+                int cp = Integer.parseInt(m.group(1));
+                if (cp > 0xFFFF) {
+                    // 超出 BMP 的码点无法用单 char 表示，保留原实体避免截断乱码
+                    m.appendReplacement(sb, m.group(0));
+                } else {
+                    m.appendReplacement(sb, String.valueOf((char) cp));
+                }
             } catch (Exception e) {
                 m.appendReplacement(sb, m.group(0));
             }

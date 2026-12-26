@@ -28,6 +28,10 @@ public final class Store {
     private static final String KEY_REMOTE = "remote_url";
 
     private static final int MAX_HISTORY = 50;
+    /** 抓取历史正文落库截断长度，避免长正文撑大 SharedPreferences。 */
+    private static final int MAX_TEXT_LEN = 500;
+    /** 写操作串行锁：读-改-写非原子会丢记录，统一加锁。 */
+    private static final Object WRITE_LOCK = new Object();
 
     // ==================== 收藏 ====================
 
@@ -68,6 +72,7 @@ public final class Store {
     }
 
     public static void saveBookmarks(Context c, List<Bookmark> list) {
+        synchronized (WRITE_LOCK) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < list.size(); i++) {
             Bookmark b = list.get(i);
@@ -82,6 +87,7 @@ public final class Store {
             } catch (Exception ignore) {}
         }
         sp(c, SP_BOOKMARKS).edit().putString(KEY_LIST, sb.toString()).apply();
+        }
     }
 
     // ==================== 抓取历史 ====================
@@ -118,6 +124,8 @@ public final class Store {
     }
 
     public static void addFetchRecord(Context c, FetchRecord r) {
+        if (r.text != null && r.text.length() > MAX_TEXT_LEN) r.text = r.text.substring(0, MAX_TEXT_LEN);
+        synchronized (WRITE_LOCK) {
         List<FetchRecord> list = loadFetchHistory(c);
         for (int i = list.size() - 1; i >= 0; i--) {
             if (r.url != null && r.url.equals(list.get(i).url)) { list.remove(i); }
@@ -135,6 +143,7 @@ public final class Store {
             } catch (Exception ignore) {}
         }
         sp(c, SP_FETCH).edit().putString(KEY_LIST, sb.toString()).apply();
+        }
     }
 
     public static void clearFetchHistory(Context c) {
@@ -169,6 +178,7 @@ public final class Store {
     }
 
     public static void addQrRecord(Context c, QrRecord r) {
+        synchronized (WRITE_LOCK) {
         List<QrRecord> list = loadQrHistory(c);
         for (int i = list.size() - 1; i >= 0; i--) {
             if (r.text != null && r.text.equals(list.get(i).text)) list.remove(i);
@@ -184,6 +194,7 @@ public final class Store {
             } catch (Exception ignore) {}
         }
         sp(c, SP_QR).edit().putString(KEY_LIST, sb.toString()).apply();
+        }
     }
 
     public static void clearQrHistory(Context c) {

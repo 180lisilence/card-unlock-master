@@ -64,14 +64,16 @@ public final class ZipRewriter {
 
     private static byte[] deflate(byte[] bArr) {
         Deflater deflater = new Deflater(-1, true);
+        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         try {
             deflater.setInput(bArr);
             deflater.finish();
-            byte[] bArr2 = new byte[bArr.length + 128];
-            int iDeflate = deflater.deflate(bArr2);
-            byte[] bArr3 = new byte[iDeflate];
-            System.arraycopy(bArr2, 0, bArr3, 0, iDeflate);
-            return bArr3;
+            byte[] buf = new byte[8192];
+            while (!deflater.finished()) {
+                int n = deflater.deflate(buf);
+                bos.write(buf, 0, n);
+            }
+            return bos.toByteArray();
         } finally {
             deflater.end();
         }
@@ -405,11 +407,13 @@ public final class ZipRewriter {
         C0050E c0050eFind = find(str);
         if (c0050eFind != null) {
             c0050eFind.replace = deflate(bArr);
+            c0050eFind.replaceCrc = crc32(bArr);
+            c0050eFind.replaceUncomp = bArr.length;
             return;
         }
         C0050E c0050e = new C0050E();
         c0050e.name = str;
-        c0050e.nameBytes = str.getBytes();
+        c0050e.nameBytes = str.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         c0050e.method = 8;
         c0050e.date = 33;
         c0050e.uncompSize = bArr.length;
@@ -456,13 +460,14 @@ public final class ZipRewriter {
         }
     }
 
-    public void replace(String str, byte[] bArr) {
+    /** 替换已有条目；条目不存在返回 false（调用方据此判定静默丢弃）。 */
+    public boolean replace(String str, byte[] bArr) {
         C0050E c0050eFind = find(str);
-        if (c0050eFind != null) {
-            c0050eFind.replace = deflate(bArr);
-            c0050eFind.replaceCrc = crc32(bArr);
-            c0050eFind.replaceUncomp = bArr.length;
-        }
+        if (c0050eFind == null) return false;
+        c0050eFind.replace = deflate(bArr);
+        c0050eFind.replaceCrc = crc32(bArr);
+        c0050eFind.replaceUncomp = bArr.length;
+        return true;
     }
 
     public void writeTo(File file) throws Throwable {

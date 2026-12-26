@@ -762,7 +762,7 @@ public final class NavPages {
                                     body.append("\n\n── ").append(sub.title.length() == 0 ? l : sub.title)
                                         .append(" ──\n").append(sub.text);
                                 }
-                                mergedLinks.addAll(r.links);
+                                mergedLinks.addAll(sub.links);
                                 mergedAssets.addAll(sub.assets);
                             } catch (Exception ignore) {}
                         }
@@ -961,7 +961,9 @@ public final class NavPages {
                     if (!(tag instanceof EditText[])) continue;
                     EditText[] f = (EditText[]) tag;
                     String note = f[0].getText().toString().trim();
-                    String url = normalizeUrl(f[1].getText().toString());
+                    String rawUrl = f[1].getText().toString().trim();
+                    if (rawUrl.startsWith("mailto:") || rawUrl.startsWith("javascript:") || rawUrl.startsWith("tel:")) continue;
+                    String url = normalizeUrl(rawUrl);
                     String tagVal = f[2].getText().toString().trim();
                     if (url.length() == 0) continue;
                     boolean dup = false;
@@ -1130,6 +1132,8 @@ public final class NavPages {
                     while (m.find()) {
                         String href = m.group(1);
                         String title = m.group(2).replaceAll("<[^>]+>", "").trim();
+                        if (href == null || href.startsWith("mailto:") || href.startsWith("javascript:")
+                                || href.startsWith("tel:")) continue;
                         String url = normalizeUrl(href);
                         if (url.length() == 0) continue;
                         boolean dup = false;
@@ -1336,9 +1340,17 @@ public final class NavPages {
         if (tpl == 2) {
             String e = "nopass".equals(enc) ? "nopass" : enc;
             return "WIFI:" + (e.equals("nopass") ? "T:nopass" : "T:" + e)
-                    + ";S:" + ssid + (pass.length() == 0 ? "" : ";P:" + pass) + ";;";
+                    + ";S:" + escapeWifi(ssid) + (pass.length() == 0 ? "" : ";P:" + escapeWifi(pass)) + ";;";
         }
-        return "MECARD:N:" + name + ";TEL:" + tel + (mail.length() == 0 ? "" : ";EMAIL:" + mail) + ";;";
+        return "MECARD:N:" + escapeWifi(name) + ";TEL:" + escapeWifi(tel)
+                + (mail.length() == 0 ? "" : ";EMAIL:" + escapeWifi(mail)) + ";;";
+    }
+
+    /** 转义 WIFI/MECARD 串中的分隔符与反斜杠，避免特殊字符破坏串结构。 */
+    private static String escapeWifi(String s) {
+        if (s == null) return "";
+        return s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
+                .replace(":", "\\:").replace("\"", "\\\"");
     }
 
     private static void makeQr(final Activity act, final boolean batch) {
@@ -1354,11 +1366,14 @@ public final class NavPages {
                         List<String> list = new ArrayList<String>();
                         for (String l : lines) if (l.trim().length() > 0) list.add(l.trim());
                         List<Bitmap> bmp = QrKit.encodeBatch(list, dp(act, 200));
+                        String now = TS_FULL.format(new Date());
+                        for (String l : list) Store.addQrRecord(act, new Store.QrRecord(l, now));
                         Bitmap first = bmp.isEmpty() ? null : bmp.get(0);
                         ui.post(new Runnable() {
                             @Override public void run() {
                                 qrImageView.setImageBitmap(first);
                                 qrBatchBox.setImageBitmap(combineThumbnails(bmp, dp(act, 120)));
+                                renderQrHistory(act);
                                 toast(act, "批量生成 " + list.size() + " 条");
                             }
                         });
@@ -1381,11 +1396,15 @@ public final class NavPages {
         }).start();
     }
 
+    /** 缩略图横向拼接的最大条数，避免条目过多导致位图过宽 OOM。 */
+    private static final int MAX_THUMB_ROWS = 12;
+
     /** 把多张缩略图横向拼成一张，供批量预览。 */
     private static Bitmap combineThumbnails(List<Bitmap> bmp, int thumb) {
         List<Bitmap> valid = new ArrayList<Bitmap>();
         for (Bitmap b : bmp) if (b != null) valid.add(b);
         if (valid.isEmpty()) return null;
+        if (valid.size() > MAX_THUMB_ROWS) valid = new ArrayList<Bitmap>(valid.subList(0, MAX_THUMB_ROWS));
         int w = thumb, h = thumb;
         Bitmap out = Bitmap.createBitmap(w * valid.size(), h, Bitmap.Config.ARGB_8888);
         android.graphics.Canvas cv = new android.graphics.Canvas(out);
@@ -1408,8 +1427,9 @@ public final class NavPages {
     }
 
     private static void saveQrImage(Activity act) {
-        if (qrImageView.getDrawable() == null) { toast(act, "还没有生成二维码"); return; }
-        Bitmap bmp = ((android.graphics.drawable.BitmapDrawable) qrImageView.getDrawable()).getBitmap();
+        android.graphics.drawable.Drawable d = qrImageView.getDrawable();
+        if (!(d instanceof android.graphics.drawable.BitmapDrawable)) { toast(act, "还没有生成二维码"); return; }
+        Bitmap bmp = ((android.graphics.drawable.BitmapDrawable) d).getBitmap();
         if (bmp == null) { toast(act, "图片为空"); return; }
         try {
             File dir = act.getExternalFilesDir(null);
